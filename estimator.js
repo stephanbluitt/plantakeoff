@@ -18,7 +18,7 @@
 // All numbers in the estimate are worked out here — never by the AI.
 (function(){
 "use strict";
-const VER = "3.14.0";
+const VER = "3.14.1";
 const LS = {rates:"pt.est.rates", trade:"pt.ai.trade", simple:"pt.est.simple", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob"};
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -34,9 +34,18 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 // ======================= ✨ the built-in AI (runs on the Terra Takeoff server — nothing to set up, no key) =======================
 // the address of the plantakeoff-ai worker; empty until it's switched on (a browser can also be pointed at one with localStorage pt.ai.url)
-const AI_WORKER_URL = "";
-const aiUrl = () => String(lsGet("pt.ai.url", "") || "") || AI_WORKER_URL;
+// The same file runs in PLAN TAKEOFF and in TerraTakeoff (window.TT_VERSION). TerraTakeoff doesn't offer the AI yet.
+const IS_TT = typeof window.TT_VERSION === "string";
+const AI_WORKER_URL = IS_TT ? "" : "https://plantakeoff-ai.stephanbluitt10.workers.dev/run";
+let aiLive = false;   // the worker answered "ok, AI connected" — checked once when the app opens
+const aiUrl = () => String(lsGet("pt.ai.url", "") || "") || (aiLive ? AI_WORKER_URL : "");
 const aiOn = () => !!aiUrl();
+const aiOffered = () => !IS_TT || aiOn();   // show AI buttons and AI notes at all
+if(AI_WORKER_URL && !lsGet("pt.ai.url", "")){
+  fetch(AI_WORKER_URL.replace(/\/run$/, "/"), {method:"GET"}).then(r => r.ok ? r.json() : null).then(j => {
+    if(j && j.ok && j.ai){ aiLive = true; if(typeof renderTab==="function" && $("estPanel") && $("estPanel").classList.contains("open")) renderTab(); }
+  }).catch(() => {});
+}
 const AI_OFF = "The AI isn't switched on yet — everything else works: measure by hand, and the estimate and proposal are built from your takeoff.";
 function friendlyError(e){
   if(e && (e.aiStatus===404 || e.aiStatus===403 || e.aiStatus===-1)) return AI_OFF;
@@ -574,15 +583,15 @@ function renderTk(){
   const lastTrade = lsGet(LS.trade, "landscape");
   $("eMain").innerHTML = `
   <div class="eCard eHero"><h3>✨ Do it all for me</h3>
-    <p class="eD">${!aiOn() ? (has ? "Builds the estimate from your takeoff (your price book fills the prices it knows) and writes the proposal. Then you type the missing prices, put in the customer, and send it." : "Measure the plan first (back to the takeoff), then press Do it all to build the estimate and the proposal from it.")+'</p><p class="eD">ℹ️ The AI that reads plans by itself isn\'t switched on yet.' : plan ? "The AI reads the sheet on screen, measures what it finds, builds the estimate and writes the proposal. Then you check the numbers, put in the customer, and send it." : "Open your plan first (back to the takeoff, 📂 Open or Add PDF plans), then come back here."}</p>
-    <div class="eRow"><select id="eAutoTrade">${Object.keys(TRADE_NAMES).map(k => '<option value="'+k+'"'+(k===lastTrade ? " selected" : "")+'>'+esc(TRADE_NAMES[k])+'</option>').join("")}</select>
-      ${has ? '<label class="eRow" style="gap:4px; font-size:12px"><input type="checkbox" id="eAutoRead"> Read the sheet again (you already have a takeoff)</label>' : ""}
+    <p class="eD">${!aiOn() ? (has ? "Builds the estimate from your takeoff (your price book fills the prices it knows) and writes the proposal. Then you type the missing prices, put in the customer, and send it." : "Measure the plan first (back to the takeoff), then press Do it all to build the estimate and the proposal from it.")+(aiOffered() ? '</p><p class="eD">ℹ️ The AI that reads plans by itself isn\'t switched on yet.' : "") : plan ? "The AI reads the sheet on screen, measures what it finds, builds the estimate and writes the proposal. Then you check the numbers, put in the customer, and send it." : "Open your plan first (back to the takeoff, 📂 Open or Add PDF plans), then come back here."}</p>
+    <div class="eRow"><select id="eAutoTrade"${aiOffered() ? "" : ' hidden'}>${Object.keys(TRADE_NAMES).map(k => '<option value="'+k+'"'+(k===lastTrade ? " selected" : "")+'>'+esc(TRADE_NAMES[k])+'</option>').join("")}</select>
+      ${has && aiOn() ? '<label class="eRow" style="gap:4px; font-size:12px"><input type="checkbox" id="eAutoRead"> Read the sheet again (you already have a takeoff)</label>' : ""}
       <button class="btn primary big" id="eAutoGo" ${has || (plan && aiOn()) ? "" : "disabled"}>✨ Do it all</button></div>
     <div id="eAutoSteps"></div><div class="eErr" id="eErr" hidden></div></div>
-  <div class="eCard"><h3>Step 1 · Takeoff</h3>
+  <div class="eCard"><h3>Your takeoff</h3>
     ${has ? '<p class="eD">What\'s measured now (it updates as you measure):</p><table class="eTable"><tbody>'+tk.map(c => '<tr><td><b>'+esc(c.name)+'</b></td><td>'+esc(c.qty)+'</td></tr>').join("")+'</tbody></table>'
       : '<p class="eD">Nothing measured yet.</p>'}
-    <div class="eRow" style="margin-top:10px"><button class="btn" id="eTkAi" ${plan && aiOn() ? "" : "disabled"}>✨ Read this sheet with AI</button><button class="btn" id="eTkHand">📐 Measure by hand</button></div></div>`;
+    <div class="eRow" style="margin-top:10px"><button class="btn" id="eTkAi" ${plan && aiOn() ? "" : "disabled"}${aiOffered() ? "" : " hidden"}>✨ Read this sheet with AI</button><button class="btn" id="eTkHand">📐 Measure by hand</button></div></div>`;
   $("eTkAi").onclick = () => { closePanel(); openAi(); };
   $("eTkHand").onclick = closePanel;
   $("eAutoGo").onclick = autoBid;
@@ -592,7 +601,7 @@ const TRADE_NAMES = {landscape:"Landscaping & hardscape", site:"Site work & pavi
 async function autoBid(){
   const err = $("eErr"); err.hidden = true;
   const trade = $("eAutoTrade").value; lsSet(LS.trade, trade);
-  if(!aiOn() && !categories.length){ err.textContent = AI_OFF.replace(" — everything else works:", ".")+" Measure the plan first (back to the takeoff), then press Do it all."; err.hidden = false; return; }
+  if(!aiOn() && !categories.length){ err.textContent = (aiOffered() ? AI_OFF.replace(" — everything else works:", ".")+" " : "")+"Measure the plan first (back to the takeoff), then press Do it all."; err.hidden = false; return; }
   const readIt = aiOn() && !!pdfDoc && mode==="pdf" && (!categories.length || ($("eAutoRead") && $("eAutoRead").checked));
   const list = [readIt && ["read", "Reading the sheet and measuring"], ["est", EST.lines.length ? "Keeping your estimate lines" : "Building the estimate"], ["prop", "Writing the proposal"]].filter(Boolean);
   const box = $("eAutoSteps"), state = {};
@@ -902,8 +911,8 @@ function renderEstTable(){
   const margin = R.markup > 0 ? R.markup/(100+R.markup)*100 : 0;
   $("eMain").innerHTML = `
   <div class="eCard"><div class="eRow" style="justify-content:space-between">
-    <div><h3 style="margin:0">Step 2 · 💲 Estimate</h3><p class="eD" style="margin:4px 0 0">${simple ? "Put in what one unit costs you in material and how many labor hours it takes. Quantities come from your takeoff by themselves." : "Each line takes its quantity from a takeoff category (it follows your measurements) or a number you type. Costs are per unit: material $, labor hours, equipment $ and subcontract $."}</p></div>
-    <div class="eRow"><button class="btn primary" id="eAiDraft">✨ Fill it in with AI</button><button class="btn" id="eFromTk" title="One line for each category of the takeoff">⤓ Lines from takeoff</button><button class="btn" id="eAdd">＋ Line</button>
+    <div><h3 style="margin:0">💲 Estimate</h3><p class="eD" style="margin:4px 0 0">${simple ? "Put in what one unit costs you in material and how many labor hours it takes. Quantities come from your takeoff by themselves." : "Each line takes its quantity from a takeoff category (it follows your measurements) or a number you type. Costs are per unit: material $, labor hours, equipment $ and subcontract $."}</p></div>
+    <div class="eRow"><button class="btn primary" id="eAiDraft"${aiOn() ? "" : " hidden"}>✨ Fill it in with AI</button><button class="btn" id="eFromTk" title="One line for each category of the takeoff">⤓ Lines from takeoff</button><button class="btn" id="eAdd">＋ Line</button>
       <label class="eRow" style="gap:4px; font-size:12px; color:var(--dim)"><input type="checkbox" id="eMore" ${simple ? "" : "checked"}> More columns</label></div></div>
     <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div>
     ${EST.lines.length ? `<div class="eTableWrap" style="margin-top:10px"><table class="eTable"><thead><tr>${head}</tr></thead><tbody id="eRows">${rows}</tbody></table></div>` :
@@ -1172,7 +1181,7 @@ async function findPermits(){
     const place = [J.city, J.state].filter(Boolean).join(" ") || J.zip;
     EST.permits = cleanPermits({jurisdiction:place, at:today(), department:{name:"", url:gsearch(place+" building department permits"), portal:gsearch(place+" building permit online portal apply")},
       permits:[], licensing:[], records:{how:"Most cities let you look up permits on file online or by a records request.", url:gsearch(place+" property permit history lookup"+(J.address ? " "+J.address : "")), found:[]},
-      inspections:[], timeline:"", notes:[AI_OFF.split(" — ")[0]+": use the links above to find what this job needs."], sources:[]});
+      inspections:[], timeline:"", notes:[(aiOffered() ? AI_OFF.split(" — ")[0]+": u" : "U")+"se the links above to find what this job needs."], sources:[]});
     changed(); renderTab(); return;
   }
   const stop = busy($("eBusy"), "Checking permits for "+([J.city, J.state].filter(Boolean).join(", ") || J.zip)+" — under a minute");
@@ -1206,8 +1215,8 @@ function renderProp(){
   if(!P.terms) P.terms = "Work will be completed in a workmanlike manner according to standard practices. Any change to the scope above will be agreed in writing before the work is done and may change the price. Owner to provide access to the work area, water and electricity. Not responsible for damage to unmarked underground utilities, sprinkler lines or invisible fences.";
   const f = (k, label, ph) => '<label class="eF">'+label+'<input data-p="'+k+'" value="'+esc(P[k])+'" placeholder="'+esc(ph||"")+'"></label>';
   const ta = (k, label, rows, ph) => '<label class="eF">'+label+'<textarea data-p="'+k+'" rows="'+rows+'" placeholder="'+esc(ph||"")+'">'+esc(P[k])+'</textarea></label>';
-  const miss = [!C.name && "your company name", !cl.name && "the customer's name", !EST.job.address && "the job address", !P.scope && "the scope of work (✨ Write scope with AI)"].filter(Boolean);
-  $("eMain").innerHTML = (miss.length ? '<div class="eNote" style="margin-top:0"><b>Step 5 · To finish the proposal, add:</b> '+esc(miss.join(", "))+'</div>' : '<div class="eNote" style="margin-top:0">✅ <b>Step 5 · Ready to send.</b> Print / Save as PDF, then email it to your customer.</div>')+`<div class="ePropWrap"><div>
+  const miss = [!C.name && "your company name", !cl.name && "the customer's name", !EST.job.address && "the job address", !P.scope && (aiOffered() ? "the scope of work (✨ Write scope with AI)" : "the scope of work")].filter(Boolean);
+  $("eMain").innerHTML = (miss.length ? '<div class="eNote" style="margin-top:0"><b>To finish the proposal, add:</b> '+esc(miss.join(", "))+'</div>' : '<div class="eNote" style="margin-top:0">✅ <b>Ready to send.</b> Print / Save as PDF, then email it to your customer.</div>')+`<div class="ePropWrap"><div>
     <div class="eCard"><h3>🏢 Your company <span class="eSrc">(kept in this browser, used on every proposal)</span></h3><div class="eGrid" style="grid-template-columns:1fr 1fr">
       ${["name:Company name", "license:License #", "phone:Phone", "email:Email", "address:Address", "web:Website"].map(s => { const [k, l] = s.split(":"); return '<label class="eF">'+l+'<input data-c="'+k+'" value="'+esc(C[k])+'"></label>'; }).join("")}
       <label class="eF">Logo<input type="file" id="eLogo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label>
@@ -1219,7 +1228,7 @@ function renderProp(){
     <div class="eCard"><h3>📄 Proposal</h3><div class="eGrid" style="grid-template-columns:1fr 1fr 1fr">
       ${f("number", "Proposal #")}${f("date", "Date")}${f("valid", "Valid (days)")}</div>
       <label class="eF" style="margin-top:8px">Pricing shown<select data-p="show"><option value="lump">Lump sum (one price)</option><option value="sections">By section</option><option value="items">Itemized (each line)</option></select></label>
-      <div class="eRow" style="margin:10px 0"><button class="btn primary" id="ePrAi">✨ Write scope with AI</button><span class="eD" style="margin:0">from the estimate — then edit it</span></div>
+      <div class="eRow" style="margin:10px 0${aiOffered() ? "" : ";display:none"}"><button class="btn primary" id="ePrAi">✨ Write scope with AI</button><span class="eD" style="margin:0">from the estimate — then edit it</span></div>
       <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div>
       ${ta("intro", "Introduction", 3, "Thank you for the opportunity to quote…")}
       ${ta("scope", "Scope of work", 9, "One section per line, e.g.\n## Planting\n- Install 24 shrubs (3 gal) …")}
@@ -1244,9 +1253,10 @@ function renderProp(){
     const rd = new FileReader(); rd.onload = () => { if(/^data:image\/(png|jpeg|webp|svg\+xml);base64,/.test(rd.result)){ const c = company(); c.logo = rd.result; lsSet(LS.company, c); prevNow(); } }; rd.readAsDataURL(file);
   };
   $("ePrAi").onclick = aiScope;
-  $("ePrPrint").onclick = () => { prevNow(); const w = $("ePrev").contentWindow; setTimeout(() => { w.focus(); w.print(); }, 150); };
-  $("ePrMail").onclick = mailProposal;
-  $("ePrCopy").onclick = async () => { try{ await navigator.clipboard.writeText(proposalText()); say("Proposal text copied"); }catch{ say("Couldn't copy — select the text in the preview instead"); } };
+  const gate = () => typeof window.__trialExportGate!=="function" || window.__trialExportGate();
+  $("ePrPrint").onclick = () => { if(!gate()) return; prevNow(); const w = $("ePrev").contentWindow; setTimeout(() => { w.focus(); w.print(); }, 150); };
+  $("ePrMail").onclick = () => { if(gate()) mailProposal(); };
+  $("ePrCopy").onclick = async () => { if(!gate()) return; try{ await navigator.clipboard.writeText(proposalText()); say("Proposal text copied"); }catch{ say("Couldn't copy — select the text in the preview instead"); } };
   prevNow();
 }
 let prevT = 0;
@@ -1387,6 +1397,7 @@ function confirmReplace(){ return window.confirm("Replace the introduction, scop
 function wire(){
   const ai = $("tbAI"), est = $("tbEst");
   if(ai) ai.onclick = openAi;
+  if(!aiOffered()){ if(ai) ai.hidden = true; if($("pmAI")) $("pmAI").hidden = true; }
   if(est) est.onclick = () => openPanel();
   if($("pmAI")) $("pmAI").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openAi(); });
   if($("pmEst")) $("pmEst").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openPanel(); });
