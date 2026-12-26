@@ -121,3 +121,5 @@ details.eCard summary{cursor:pointer;}
   .wKind{grid-area:k;} .wDesc{grid-area:d;} .wRow > .x{grid-area:m;} .wQty{grid-area:q; text-align:left;} .wEach{grid-area:e;} .wCost{grid-area:c;}
   .wRow{grid-template-columns:22px 1fr 1fr 80px 26px; grid-template-areas:"k d d d m" ". q e c c";}
 }
+
+#estPanel [hidden]{display:none !important}
