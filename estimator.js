@@ -18,7 +18,7 @@
 // All numbers in the estimate are worked out here — never by the AI.
 (function(){
 "use strict";
-const VER = "3.13.0";
+const VER = "3.13.1";
 const LS = {rates:"pt.est.rates", trade:"pt.ai.trade", simple:"pt.est.simple", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob"};
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -33,9 +33,13 @@ const uid = () => "l"+Date.now().toString(36)+Math.random().toString(36).slice(2
 const today = () => new Date().toISOString().slice(0, 10);
 
 // ======================= ✨ the built-in AI (runs on the Terra Takeoff server — nothing to set up, no key) =======================
-const AI_URL = "https://terratakeoff.com/api/ai/run";
+// the address of the plantakeoff-ai worker; empty until it's switched on (a browser can also be pointed at one with localStorage pt.ai.url)
+const AI_WORKER_URL = "";
+const aiUrl = () => String(lsGet("pt.ai.url", "") || "") || AI_WORKER_URL;
+const aiOn = () => !!aiUrl();
+const AI_OFF = "The AI isn't switched on yet — everything else works: measure by hand, and the estimate and proposal are built from your takeoff.";
 function friendlyError(e){
-  if(e && e.aiStatus===404) return "The built-in AI isn't switched on on the server yet (one-time server update) — try again after it's done.";
+  if(e && (e.aiStatus===404 || e.aiStatus===403 || e.aiStatus===-1)) return AI_OFF;
   if(e && e.aiStatus===429) return "The AI has been used a lot in the last hour — wait a few minutes and try again.";
   if(e && e.aiStatus===413) return "This sheet's picture is too large for the AI — use Standard detail.";
   if(e && e.name==="TypeError") return "Couldn't reach the AI — check your internet connection.";
@@ -46,9 +50,10 @@ function friendlyError(e){
 async function askAI({system, content, schema, maxTokens}){
   const body = {system, schema: schema || null, max_tokens: Math.min(maxTokens || 8000, 16000),
     content: content.map(c => c.type==="image" ? {type:"image", media_type:(c.source && c.source.media_type) || c.media_type || "image/jpeg", data:(c.source && c.source.data) || c.data} : {type:"text", text:String(c.text||"")})};
+  if(!aiOn()){ const e = new Error(AI_OFF); e.aiStatus = -1; throw e; }
   let lastErr = null;
   for(let attempt = 0; attempt < 2; attempt++){
-    const r = await fetch(AI_URL, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    const r = await fetch(aiUrl(), {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
     let j = null; try{ j = await r.json(); }catch{}
     if(r.ok && j && typeof j.text==="string") return {text:j.text, sources:[], model:j.model || ""};
     const e = new Error((j && j.error && j.error.message) || ("The AI had a problem ("+r.status+") — try again."));
@@ -344,7 +349,8 @@ function openAi(){
   const ok = !!pdfDoc && mode==="pdf";
   $("aiWhere").innerHTML = ok ? "Sheet: <b>"+esc(docMeta(curDocId) ? docMeta(curDocId).name : pdfName)+"</b> · page "+pageNum+" of "+pageCount+
     (getFPU()==null ? " · <b>scale not set</b> — the AI will read it from the sheet if it's written there" : "") : "Open a plan (Plan view) to read a sheet with AI.";
-  $("aiGo").disabled = !ok;
+  $("aiGo").disabled = !ok || !aiOn();
+  if(!aiOn()) $("aiWhere").innerHTML = "ℹ️ The AI that reads plans isn't switched on yet. Measure by hand for now — 💲 Estimate builds the estimate and the proposal from your takeoff.";
   if(aiLast && aiLast.doc===curDocId && aiLast.page===pageNum) showAiResult(aiLast); else { $("aiResult").innerHTML = ""; $("aiGo").textContent = "✨ Read this sheet"; }
   $("aiErr").hidden = true;
   b.classList.add("open");
@@ -567,15 +573,15 @@ function renderTk(){
   const lastTrade = lsGet(LS.trade, "landscape");
   $("eMain").innerHTML = `
   <div class="eCard eHero"><h3>✨ Do it all for me</h3>
-    <p class="eD">${plan ? "The AI reads the sheet on screen, measures what it finds, builds the estimate and writes the proposal. Then you check the numbers, put in the customer, and send it." : "Open your plan first (back to the takeoff, 📂 Open or Add PDF plans), then come back here."}</p>
+    <p class="eD">${!aiOn() ? (has ? "Builds the estimate from your takeoff (your price book fills the prices it knows) and writes the proposal. Then you type the missing prices, put in the customer, and send it." : "Measure the plan first (back to the takeoff), then press Do it all to build the estimate and the proposal from it.")+'</p><p class="eD">ℹ️ The AI that reads plans by itself isn\'t switched on yet.' : plan ? "The AI reads the sheet on screen, measures what it finds, builds the estimate and writes the proposal. Then you check the numbers, put in the customer, and send it." : "Open your plan first (back to the takeoff, 📂 Open or Add PDF plans), then come back here."}</p>
     <div class="eRow"><select id="eAutoTrade">${Object.keys(TRADE_NAMES).map(k => '<option value="'+k+'"'+(k===lastTrade ? " selected" : "")+'>'+esc(TRADE_NAMES[k])+'</option>').join("")}</select>
       ${has ? '<label class="eRow" style="gap:4px; font-size:12px"><input type="checkbox" id="eAutoRead"> Read the sheet again (you already have a takeoff)</label>' : ""}
-      <button class="btn primary big" id="eAutoGo" ${plan || has ? "" : "disabled"}>✨ Do it all</button></div>
+      <button class="btn primary big" id="eAutoGo" ${has || (plan && aiOn()) ? "" : "disabled"}>✨ Do it all</button></div>
     <div id="eAutoSteps"></div><div class="eErr" id="eErr" hidden></div></div>
   <div class="eCard"><h3>Step 1 · Takeoff</h3>
     ${has ? '<p class="eD">What\'s measured now (it updates as you measure):</p><table class="eTable"><tbody>'+tk.map(c => '<tr><td><b>'+esc(c.name)+'</b></td><td>'+esc(c.qty)+'</td></tr>').join("")+'</tbody></table>'
       : '<p class="eD">Nothing measured yet.</p>'}
-    <div class="eRow" style="margin-top:10px"><button class="btn" id="eTkAi" ${plan ? "" : "disabled"}>✨ Read this sheet with AI</button><button class="btn" id="eTkHand">📐 Measure by hand</button></div></div>`;
+    <div class="eRow" style="margin-top:10px"><button class="btn" id="eTkAi" ${plan && aiOn() ? "" : "disabled"}>✨ Read this sheet with AI</button><button class="btn" id="eTkHand">📐 Measure by hand</button></div></div>`;
   $("eTkAi").onclick = () => { closePanel(); openAi(); };
   $("eTkHand").onclick = closePanel;
   $("eAutoGo").onclick = autoBid;
@@ -585,7 +591,8 @@ const TRADE_NAMES = {landscape:"Landscaping & hardscape", site:"Site work & pavi
 async function autoBid(){
   const err = $("eErr"); err.hidden = true;
   const trade = $("eAutoTrade").value; lsSet(LS.trade, trade);
-  const readIt = !!pdfDoc && mode==="pdf" && (!categories.length || ($("eAutoRead") && $("eAutoRead").checked));
+  if(!aiOn() && !categories.length){ err.textContent = AI_OFF.replace(" — everything else works:", ".")+" Measure the plan first (back to the takeoff), then press Do it all."; err.hidden = false; return; }
+  const readIt = aiOn() && !!pdfDoc && mode==="pdf" && (!categories.length || ($("eAutoRead") && $("eAutoRead").checked));
   const list = [readIt && ["read", "Reading the sheet and measuring"], ["est", EST.lines.length ? "Keeping your estimate lines" : "Building the estimate"], ["prop", "Writing the proposal"]].filter(Boolean);
   const box = $("eAutoSteps"), state = {};
   const draw = (cur, t0) => { box.innerHTML = '<div class="eList" style="margin-top:10px">'+list.map(([k, n]) => '<div class="eStep">'+(state[k]==="ok" ? "✅" : state[k]==="x" ? "⚠️" : k===cur ? '<span class="eSpin"></span>' : "⏳")+' '+esc(n)+(state[k+"msg"] ? ' <span class="eSrc">— '+esc(state[k+"msg"])+'</span>' : "")+(k===cur ? ' <span class="eSrc">'+Math.round((Date.now()-t0)/1000)+' s</span>' : "")+'</div>').join("")+'</div>'; };
@@ -600,7 +607,10 @@ async function autoBid(){
           if(!n) throw new Error("Couldn't add to the sheet");
           state.readmsg = addedText(n).replace("✨ ", "");
         } else if(k==="est"){
-          if(!EST.lines.length){ const d = await draftEstimateCore(); state.estmsg = d.n+" lines, "+money(totals().price); }
+          if(!EST.lines.length){
+            if(aiOn()){ const d = await draftEstimateCore(); state.estmsg = d.n+" lines, "+money(totals().price); }
+            else { const n = linesFromTakeoffCore(); state.estmsg = n+" lines from your takeoff — type the prices"; }
+          }
         } else if(k==="prop"){
           await scopeCore(); state.propmsg = "scope, exclusions and terms";
         }
@@ -613,7 +623,7 @@ async function autoBid(){
   }catch(e){ err.textContent = friendlyError(e)+" — you can carry on from the step that stopped."; err.hidden = false; if($("eAutoGo")) $("eAutoGo").disabled = false; }
 }
 function syncAiStatus(){
-  const s = $("aiStatus"); if(s) s.textContent = "✅ Built-in AI — nothing to set up";
+  const s = $("aiStatus"); if(s) s.textContent = aiOn() ? "✅ Built-in AI — nothing to set up" : "";
 }
 function jobCard(extra){
   const j = EST.job;
@@ -752,6 +762,11 @@ function wireEst(){
   });
 }
 function linesFromTakeoff(){
+  const n = linesFromTakeoffCore();
+  if(!n){ say(categories.length ? "Every category already has a line" : "Measure something first — each category becomes a line"); return; }
+  changed(); renderTab(); updHdr(); say("⤓ "+n+" line"+(n>1?"s":"")+" from the takeoff — now add your prices");
+}
+function linesFromTakeoffCore(){
   const have = new Set(EST.lines.map(l => l.cat).filter(Boolean));
   let n = 0;
   for(const c of orderedCats()){
@@ -761,12 +776,12 @@ function linesFromTakeoff(){
       mat:book ? book.mat : 0, hrs:book ? book.hrs : 0, equip:book ? book.equip : 0, sub:book ? book.sub : 0, note:"", src:book ? "From your price book" : "", tax:true});
     n++;
   }
-  if(!n){ say(categories.length ? "Every category already has a line" : "Measure something first — each category becomes a line"); return; }
-  changed(); renderTab(); updHdr(); say("⤓ "+n+" line"+(n>1?"s":"")+" from the takeoff — now add your prices");
+  return n;
 }
 async function aiDraftEstimate(){
   const err = $("eErr"); err.hidden = true;
   if(!takeoffSummary().length){ err.textContent = "Measure something first (or use ✨ AI takeoff) — the AI drafts the estimate from your categories."; err.hidden = false; return; }
+  if(!aiOn()){ linesFromTakeoff(); const e2 = $("eErr"); e2.style.color = "var(--dim)"; e2.textContent = AI_OFF+" Lines were made from your takeoff (with your price book's prices where they match) — type the rest."; e2.hidden = false; return; }
   const stop = busy($("eBusy"), "Drafting the estimate from your takeoff");
   try{
     const d = await draftEstimateCore();
@@ -821,9 +836,9 @@ function renderPrices(){
     const l = lineById(p.line_id);
     rows += `<tr><td>${esc(l ? l.desc : "(line removed)")}</td><td>${esc(p.retailer)}${p.store ? '<div class="eSrc">'+esc(p.store)+'</div>' : ""}</td>
       <td>${esc(p.product)} · ${link(p.url, "check price ↗")}<div class="eSrc">${esc(p.note)}</div></td>
-      <td class="n">${money(p.price)}<div class="eSrc">${esc(p.price_unit)}</div></td>
-      <td class="n"><b>${money(p.price_per_line_unit)}</b> / ${esc(p.line_unit || (l ? lineUnit(l) : ""))}<div class="eSrc" title="${esc(p.conversion)}">${esc(p.conversion.slice(0, 80))}</div></td>
-      <td>${l ? '<button class="btn" data-use="'+esc(p.line_id)+'" data-pr="'+p.price_per_line_unit+'" data-u="'+esc(p.url)+'" data-r="'+esc(p.retailer)+'">Use</button>' : ""}</td></tr>`;
+      <td class="n">${p.price ? money(p.price) : "—"}<div class="eSrc">${esc(p.price_unit)}</div></td>
+      <td class="n">${p.price_per_line_unit ? "<b>"+money(p.price_per_line_unit)+"</b> / "+esc(p.line_unit || (l ? lineUnit(l) : "")) : "—"}<div class="eSrc" title="${esc(p.conversion)}">${esc(p.conversion.slice(0, 80))}</div></td>
+      <td>${l && p.price_per_line_unit ? '<button class="btn" data-use="'+esc(p.line_id)+'" data-pr="'+p.price_per_line_unit+'" data-u="'+esc(p.url)+'" data-r="'+esc(p.retailer)+'">Use</button>' : ""}</td></tr>`;
   }
   $("eMain").innerHTML = jobCard() + `<div class="eCard"><h3>🏷️ Local material prices</h3>
     <p class="eD">The AI gives the typical price at the stores you pick, near the job's zip code, for the materials in your estimate — converted to the line's unit (e.g. $ per bag → $ per CY). These are estimates: each one has a link that opens that store's own search for the product, so you can check today's price before you bid.</p>
@@ -853,6 +868,12 @@ async function findPrices(){
   const lines = EST.lines.filter(l => ids.includes(l.id)).slice(0, 20);
   if(!lines.length){ err.textContent = "Pick the lines to price."; err.hidden = false; return; }
   const stores = EST.prices.retailers.length ? EST.prices.retailers : ["Home Depot", "Lowe's"];
+  if(!aiOn()){   // no AI: a link to each store's own search for each line, to look the price up
+    const ok = new Set(lines.map(l => l.id));
+    const got = lines.flatMap(l => stores.map(st => cleanPrice({line_id:l.id, retailer:st, product:l.desc, price:0, price_per_line_unit:0, line_unit:lineUnit(l), price_unit:"", conversion:"", note:"open the link, then type the price in the estimate"})).map(c => (c.url = storeLink(c.retailer, c.product, J.zip), c)));
+    EST.prices.results = [...EST.prices.results.filter(p => !ok.has(p.line_id)), ...got]; EST.prices.sources = []; EST.prices.at = today();
+    changed(); renderTab(); say("🔗 Store links ready — the AI price estimates come once the AI is switched on", 6000); return;
+  }
   const stop = busy($("eBusy"), "Getting typical prices near "+(J.zip || J.city)+" — under a minute");
   $("ePrGo").disabled = true;
   try{
@@ -920,6 +941,13 @@ async function findPermits(){
   const J = EST.job;
   if(!(J.city || J.zip)){ err.textContent = "Type the job's city and state (or zip code) first."; err.hidden = false; return; }
   const work = $("ePmWork").value.trim().slice(0, 4000);
+  if(!aiOn()){   // no AI: the links to find the department, its portal and the property's permits
+    const place = [J.city, J.state].filter(Boolean).join(" ") || J.zip;
+    EST.permits = cleanPermits({jurisdiction:place, at:today(), department:{name:"", url:gsearch(place+" building department permits"), portal:gsearch(place+" building permit online portal apply")},
+      permits:[], licensing:[], records:{how:"Most cities let you look up permits on file online or by a records request.", url:gsearch(place+" property permit history lookup"+(J.address ? " "+J.address : "")), found:[]},
+      inspections:[], timeline:"", notes:[AI_OFF.split(" — ")[0]+": use the links above to find what this job needs."], sources:[]});
+    changed(); renderTab(); return;
+  }
   const stop = busy($("eBusy"), "Checking permits for "+([J.city, J.state].filter(Boolean).join(", ") || J.zip)+" — under a minute");
   $("ePmGo").disabled = true;
   try{
@@ -1096,12 +1124,24 @@ async function aiScope(){
   if(!EST.lines.length && !categories.length){ err.textContent = "Build the estimate first — the scope is written from it."; err.hidden = false; return; }
   const P = EST.proposal;
   if((P.scope || P.intro) && !confirmReplace()) return;
+  if(!aiOn()){ templateScope(); changed(); renderTab(); say("Scope written from your estimate lines — read it through and edit anything"); return; }
   const stop = busy($("eBusy"), "Writing the scope of work");
   try{ await scopeCore(); changed(); renderTab(); say("✨ Scope written — read it through and edit anything"); }
   catch(e){ err.textContent = friendlyError(e); err.hidden = false; }
   finally{ stop(); }
 }
+// without the AI: a plain scope from the estimate's sections and lines
+function templateScope(){
+  const P = EST.proposal, groups = new Map();
+  const src = EST.lines.length ? EST.lines.map(l => [l.group || "General", l.desc+" — about "+nfmt(lineQty(l), 0)+" "+lineUnit(l)])
+    : takeoffSummary().map(c => [c.name, c.name+" — "+c.qty]);
+  for(const [g, b] of src){ if(!groups.has(g)) groups.set(g, []); groups.get(g).push(b); }
+  P.intro = P.intro || "Thank you for the opportunity to quote this work. This proposal describes what we will do and what it costs.";
+  P.scope = [...groups].map(([g, b]) => "## "+g+"\n"+b.map(x => "- "+x).join("\n")).join("\n\n");
+  P.exclusions = P.exclusions || ["Permit fees unless listed", "Rock, ledge or buried debris removal", "Repairs to irrigation, utilities or other hidden items", "Work not described in this proposal"].join("\n");
+}
 async function scopeCore(){
+  if(!aiOn()){ templateScope(); return; }
   const P = EST.proposal;
     const items = EST.lines.length ? EST.lines.map(l => "["+(l.group||"General")+"] "+l.desc+" — "+nfmt(lineQty(l), 2)+" "+lineUnit(l)+(l.note ? " ("+l.note.slice(0, 160)+")" : ""))
       : takeoffSummary().map(c => "["+c.name+"] "+c.qty+(c.notes ? " ("+c.notes+")" : ""));
