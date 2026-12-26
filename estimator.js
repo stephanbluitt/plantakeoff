@@ -1,26 +1,25 @@
-// PLAN TAKEOFF 3.12 — ✨ AI takeoff, 💲 Estimate, 🏷️ local prices, 🏛️ permits and 📄 proposals.
+// PLAN TAKEOFF 3.13 — ✨ AI takeoff, 💲 Estimate, 🏷️ local prices, 🏛️ permits and 📄 proposals, with the AI built in.
 //
-// ✨ AI takeoff: the sheet on screen is drawn as a picture (plus close-ups on "High detail") and sent to Claude together with
-//   the words printed on the sheet and where they sit. Claude names what's on the sheet (categories, specs, the scale) and
+// ✨ AI takeoff: the sheet on screen is drawn as a picture (plus close-ups on "High detail") and sent to the built-in AI together
+//   with the words printed on the sheet and where they sit. The AI names what's on the sheet (categories, specs, the scale) and
 //   points at each space, run and symbol. Nothing is added until you tick it: then spaces are traced with Smart area from the
-//   point Claude gave (falling back to the outline Claude drew), runs become lines and symbols become counts — all normal,
-//   editable measurements in their own categories.
+//   point the AI gave or the label printed inside the space (falling back to the AI's outline), runs become lines and symbols
+//   become counts — all normal, editable measurements in their own categories.
 // 💲 Estimate: a separate section built from the takeoff — every line takes its quantity from a category (SF, SY, LF, EA, CY,
 //   perimeter) or a number you type, with material, labor hours, equipment and subcontract per unit; tax, contingency,
 //   overhead and markup give the price, the profit and the margin. ✨ AI can draft the lines; your price book remembers yours.
-// 🏷️ Local prices: Claude searches the web for current prices at major retailers near the job's zip code, with the link to
-//   each price, converted to the estimate's unit. 🏛️ Permits: the permits the job likely needs in that city, where and how to
-//   apply, fees, licences and how to look up the property's permit history.
+// 🏷️ Local prices: typical prices at the stores you pick near the job's zip code (AI estimates), each with a link that opens
+//   the store's own search for that product so you can check today's price. 🏛️ Permits: the permits the job likely needs in
+//   that city, with links to find the building department, its permit portal and the property's permit records.
 // 📄 Proposal: your company, the client, scope of work (✨ AI can write it), pricing (lump sum, by section or itemized),
 //   exclusions, payment terms and a signature block — printed or saved as a PDF, ready to send.
 //
-// Claude is called straight from this browser with your own Anthropic API key (Settings in the ✨ window); the key is kept in
-// this browser only and is never saved with projects. All numbers in the estimate are worked out here — never by the AI.
+// The AI is built in: it runs on the Terra Takeoff server (Cloudflare Workers AI), so there's no key and nothing to set up.
+// All numbers in the estimate are worked out here — never by the AI.
 (function(){
 "use strict";
-const VER = "3.12.1";
-const MODEL_DEFAULT = "claude-opus-5-6";
-const LS = {rates:"pt.est.rates", key:"pt.ai.key", model:"pt.ai.model", trade:"pt.ai.trade", simple:"pt.est.simple", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob"};
+const VER = "3.13.0";
+const LS = {rates:"pt.est.rates", trade:"pt.ai.trade", simple:"pt.est.simple", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob"};
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const num = v => { const n = parseFloat(String(v==null ? "" : v).replace(/[$,\s]/g, "")); return Number.isFinite(n) ? n : 0; };
@@ -33,62 +32,30 @@ const say = (m, ms) => { if(typeof toast==="function") toast(m, ms || 4000); };
 const uid = () => "l"+Date.now().toString(36)+Math.random().toString(36).slice(2, 6);
 const today = () => new Date().toISOString().slice(0, 10);
 
-// ======================= Claude (Anthropic SDK, loaded only when first used) =======================
-let sdkP = null;
-function loadSDK(){
-  if(window.Anthropic) return Promise.resolve(window.Anthropic);
-  if(!sdkP) sdkP = new Promise((res, rej) => {
-    const s = document.createElement("script");
-    s.src = "vendor/anthropic-sdk.js?v="+VER;
-    s.onload = () => window.Anthropic ? res(window.Anthropic) : rej(new Error("The AI library didn't load"));
-    s.onerror = () => { sdkP = null; rej(new Error("The AI library didn't load — check your connection")); };
-    document.head.appendChild(s);
-  });
-  return sdkP;
-}
-const aiKey = () => String(lsGet(LS.key, "") || "");
-const aiModel = () => String(lsGet(LS.model, MODEL_DEFAULT) || MODEL_DEFAULT);
+// ======================= ✨ the built-in AI (runs on the Terra Takeoff server — nothing to set up, no key) =======================
+const AI_URL = "https://terratakeoff.com/api/ai/run";
 function friendlyError(e){
-  const A = window.Anthropic || {};
-  if(A.AuthenticationError && e instanceof A.AuthenticationError) return "Your Anthropic API key wasn't accepted — connect the AI again (✨ AI → change).";
-  if(A.PermissionDeniedError && e instanceof A.PermissionDeniedError) return "This API key isn't allowed to use that model or feature.";
-  if(A.RateLimitError && e instanceof A.RateLimitError) return "Too many AI requests right now — wait a minute and try again.";
-  if(A.BadRequestError && e instanceof A.BadRequestError) return "The AI couldn't take this request: "+((e.error && e.error.error && e.error.error.message) || e.message);
-  if(A.APIConnectionError && e instanceof A.APIConnectionError) return "Couldn't reach the AI — check your internet connection.";
-  if(A.APIError && e instanceof A.APIError) return "The AI had a problem ("+(e.status || "error")+") — try again.";
+  if(e && e.aiStatus===404) return "The built-in AI isn't switched on on the server yet (one-time server update) — try again after it's done.";
+  if(e && e.aiStatus===429) return "The AI has been used a lot in the last hour — wait a few minutes and try again.";
+  if(e && e.aiStatus===413) return "This sheet's picture is too large for the AI — use Standard detail.";
+  if(e && e.name==="TypeError") return "Couldn't reach the AI — check your internet connection.";
   return (e && e.message) || String(e);
 }
-// one request: adaptive thinking, structured JSON when a schema is given, web search when asked; long answers stream
-async function askClaude({system, content, schema, effort, web, maxTokens, userLocation, onTick}){
-  const key = aiKey();
-  if(!key) throw new Error("Connect the AI first (✨ AI).");
-  const Anthropic = await loadSDK();
-  const client = new Anthropic({apiKey:key, dangerouslyAllowBrowser:true, maxRetries:2, timeout:15*60*1000});
-  const params = {
-    model: aiModel(), max_tokens: maxTokens || 32000,
-    thinking: {type:"adaptive"},
-    output_config: Object.assign({effort: effort || "high"}, schema ? {format:{type:"json_schema", schema}} : {}),
-    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",   // a declined request is re-run on a fallback model
-    system, messages: [{role:"user", content}],
-  };
-  if(web) params.tools = [Object.assign({type:"web_search_20260318", name:"web_search", max_uses: web}, userLocation ? {user_location:userLocation} : {})];
-  const all = [], sources = new Map();
-  for(let turn = 0; turn < 6; turn++){
-    const stream = client.beta.messages.stream(params);
-    if(onTick) stream.on("streamEvent", () => onTick());
-    const msg = await stream.finalMessage();
-    for(const b of msg.content){
-      all.push(b);
-      if(b.type==="web_search_tool_result" && Array.isArray(b.content)) for(const r of b.content) if(r && r.url) sources.set(r.url, r.title || r.url);
-    }
-    if(msg.stop_reason==="pause_turn"){ params.messages = [...params.messages, {role:"assistant", content:msg.content}]; continue; }   // the server's search loop paused: resume it
-    if(msg.stop_reason==="refusal") throw new Error("The AI declined this request.");
-    if(msg.stop_reason==="max_tokens") throw new Error("The AI's answer was too long — try a smaller request (fewer lines, or one trade at a time).");
-    if(msg.stop_reason==="schema_enforcement_failed"){ if(turn < 2) continue; throw new Error("The AI's answer didn't come back in the right shape — try again."); }
-    break;
+// one request to the built-in AI: text + pictures in, text (JSON when a schema is given) out. Web search isn't available, so
+// prices and permits come back as estimates with links to check them.
+async function askAI({system, content, schema, maxTokens}){
+  const body = {system, schema: schema || null, max_tokens: Math.min(maxTokens || 8000, 16000),
+    content: content.map(c => c.type==="image" ? {type:"image", media_type:(c.source && c.source.media_type) || c.media_type || "image/jpeg", data:(c.source && c.source.data) || c.data} : {type:"text", text:String(c.text||"")})};
+  let lastErr = null;
+  for(let attempt = 0; attempt < 2; attempt++){
+    const r = await fetch(AI_URL, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    let j = null; try{ j = await r.json(); }catch{}
+    if(r.ok && j && typeof j.text==="string") return {text:j.text, sources:[], model:j.model || ""};
+    const e = new Error((j && j.error && j.error.message) || ("The AI had a problem ("+r.status+") — try again."));
+    e.aiStatus = r.status; lastErr = e;
+    if(r.status!==502 && r.status!==503) break;   // only a failed answer is worth one more try
   }
-  const text = all.filter(b => b.type==="text").map(b => b.text).join("");
-  return {text, sources:[...sources].map(([url, title]) => ({url, title}))};
+  throw lastErr;
 }
 // a JSON answer: the whole text, or a ```json block inside it
 function parseJSON(text){
@@ -266,7 +233,7 @@ function takeoffSummary(){
 }
 
 // ======================= ✨ AI takeoff =======================
-const FIT = {edge:2576, tokens:4784};   // what Claude reads an image at without resizing it (Claude 4.7 and later)
+const FIT = {edge:1600, tokens:4784};   // big enough to read labels, small enough to send quickly
 function fitScale(w, h){
   const fits = (W, H) => Math.ceil(W/28)*28 <= FIT.edge && Math.ceil(H/28)*28 <= FIT.edge && Math.ceil(W/28)*Math.ceil(H/28) <= FIT.tokens;
   let s = Math.min(FIT.edge/w, FIT.edge/h, Math.sqrt(FIT.tokens*784/(w*h)));
@@ -293,17 +260,20 @@ async function sheetForAI(detail){
   }
   // the words printed on the sheet, with where they sit on image 1 (so names, dimensions and notes are read exactly)
   let words = "";
+  const wordsPdf = [];
   try{
     const tc = await page.getTextContent(), out = [];
     for(const it of tc.items){
       const str = (typeof unspace==="function" ? unspace(it.str) : it.str).trim(); if(!str) continue;
       const [x, y] = vp1.convertToViewportPoint(it.transform[4], it.transform[5]);
       out.push(Math.round(x*imgs[0].s)+","+Math.round(y*imgs[0].s)+" "+str);
+      const h = Math.abs(it.height || it.transform[3] || 0);
+      wordsPdf.push({t:str.toLowerCase(), x:x + (it.width || 0)/2, y:y - h/2});
       if(out.length >= 2500) break;
     }
     words = out.join("\n").slice(0, 90000);
   }catch{}
-  return {imgs, words, PW, PH, doc:curDocId, page:pageNum};
+  return {imgs, words, wordsPdf, PW, PH, doc:curDocId, page:pageNum};
 }
 const TRADES = {
   landscape: "Landscaping and hardscape: lawn/sod/seed areas, planting beds and mulch, trees, shrubs and perennials by size, edging, pavers, walls, steps, fences, irrigation, lighting, drainage, site furnishings.",
@@ -317,14 +287,14 @@ const TAKEOFF_SYSTEM = `You are a senior construction estimator doing a quantity
 Find what must be measured and priced, grouped the way an estimator would set up takeoff categories (one item per category, e.g. "Sod", "Mulch beds 3in", "Concrete walk 4in", "Shrubs - 3 gal", "Trees - 2.5in cal", "Aluminum edging"). Use the plan's legend, schedules, keynotes and labels for names and specs. Only include things this sheet shows; skip title blocks, notes-only items and things labelled existing-to-remain unless asked.
 
 Geometry, in absolute pixels of the image named by "image" (1 = whole sheet; close-ups are numbered after it):
-- kind "area": in "locations" give one point per separate space, placed on open paper well inside that space (not on a line, hatch, text or symbol). In "paths" give the outline corners of each space in order, one path per space, in the same order as the locations.
+- kind "area": in "locations" give one point per separate space, placed on open paper well inside that space (not on a line, hatch, text or symbol), and in near_text the exact words of a label printed inside that space, copied from the word list ("" if none). In "paths" give the outline corners of each space in order, one path per space, in the same order as the locations.
 - kind "line": in "paths" give the points along each run (fence, edging, curb, wall, pipe), one path per separate run. "locations" stays empty.
 - kind "count": in "locations" give one point at the centre of each symbol or item. If a schedule or label gives the quantity, put it in written_qty too.
-Prefer image 1 for coordinates; use a close-up only when it shows the spot much more clearly.
+For lines and counts near_text is "". Prefer image 1 for coordinates; use a close-up only when it shows the spot much more clearly.
 
 scale_text: the drawing scale exactly as written (e.g. 1" = 20' or 1/8" = 1'-0"), or "" if none is written. Put quantities written on the plan in written_qty/written_unit (0 and "" when none). Confidence: high when the item is clearly drawn and labelled. State any assumption briefly.`;
 function takeoffSchema(){
-  const pt = S.obj({image:S.int, x:S.num, y:S.num});
+  const pt = S.obj({image:S.int, x:S.num, y:S.num, near_text:S.str});
   return S.obj({
     sheet: S.obj({title:S.str, discipline:S.str, scale_text:S.str}),
     summary: S.str,
@@ -337,7 +307,7 @@ let aiLast = null;
 function aiModalHTML(){
   return `<div class="eModal" role="dialog" aria-label="AI takeoff">
   <h3>✨ AI takeoff <span class="eChip">beta</span></h3>
-  <p class="eD">Claude reads the sheet on screen — its drawing, legend, schedules and labels — and starts the takeoff: categories with specs, every space, run and symbol it finds, and the scale. You check the list before anything is added; added items are normal measurements you can edit.</p>
+  <p class="eD">The built-in AI reads the sheet on screen — its drawing, legend, schedules and labels — and starts the takeoff: categories with specs, every space, run and symbol it finds, and the scale. You check the list before anything is added; added items are normal measurements you can edit.</p>
   <div id="aiForm">
     <div class="frow2"><label>Trade</label><select id="aiTrade">
       <option value="landscape">Landscaping & hardscape</option><option value="site">Site work & paving</option>
@@ -368,7 +338,6 @@ function ensureAiModal(){
 }
 function closeAi(){ const b = $("aiBack"); if(b) b.classList.remove("open"); }
 function openAi(){
-  if(!aiKey()){ showKeySetup(openAi); return; }
   const b = ensureAiModal();
   syncAiStatus();
   $("aiTrade").value = lsGet(LS.trade, "landscape");
@@ -388,17 +357,16 @@ async function readSheet(trade, focus, detail){
     content.push({type:"text", text: i===0 ? "Image 1: the whole sheet, "+im.W+"×"+im.H+" px." :
       "Image "+(i+1)+": close-up, "+im.W+"×"+im.H+" px, covering image-1 pixels x "+Math.round(im.x0*sh.imgs[0].s)+"–"+Math.round((im.x0+im.W/im.s)*sh.imgs[0].s)+
       ", y "+Math.round(im.y0*sh.imgs[0].s)+"–"+Math.round((im.y0+im.H/im.s)*sh.imgs[0].s)+"."});
-    content.push({type:"image", source:{type:"base64", media_type:"image/jpeg", data:im.data}});
+    content.push({type:"image", media_type:"image/jpeg", data:im.data});
   });
   content.push({type:"text", text:"Words printed on the sheet (x,y on image 1, then the text):\n"+(sh.words || "(none — this may be a scanned sheet)")});
   content.push({type:"text", text:"Trade: "+TRADES[trade]+(focus ? "\nFocus from the estimator: "+focus : "")+"\nDo the takeoff for this sheet."});
-  const r = await askClaude({system:TAKEOFF_SYSTEM, content, schema:takeoffSchema(), effort:"high", maxTokens:48000});
+  const r = await askAI({system:TAKEOFF_SYSTEM, content, schema:takeoffSchema(), maxTokens:12000});
   const data = parseJSON(r.text);
-  return {doc:sh.doc, page:sh.page, imgs:sh.imgs.map(im => ({s:im.s, x0:im.x0, y0:im.y0, W:im.W, H:im.H})), data, trade};
+  return {doc:sh.doc, page:sh.page, imgs:sh.imgs.map(im => ({s:im.s, x0:im.x0, y0:im.y0, W:im.W, H:im.H})), data, trade, words:sh.wordsPdf || []};
 }
 async function runAiTakeoff(){
   const err = $("aiErr"); err.hidden = true;
-  if(!aiKey()){ showKeySetup(); return; }
   if(!pdfDoc || mode!=="pdf"){ err.textContent = "Open a plan first."; err.hidden = false; return; }
   const go = $("aiGo"); go.disabled = true;
   const stop = busy($("aiBusy"), "Reading the sheet — usually under 2 minutes");
@@ -477,6 +445,12 @@ function addedText(n){
     (n.fail ? " · "+n.fail+" space"+(n.fail>1?"s":"")+" couldn't be traced" : "");
 }
 // the items the AI found → normal measurements on the sheet it read
+// where a label the AI named is printed on the sheet (pdf units), so a space can be traced from its own label
+function labelAt(L, text){
+  const t = String(text||"").trim().toLowerCase(); if(!t || !L.words || !L.words.length) return null;
+  const w = L.words.find(w => w.t===t) || L.words.find(w => w.t.includes(t) || (w.t.length > 2 && t.includes(w.t)));
+  return w ? {x:w.x, y:w.y} : null;
+}
 async function addAiItems(L, picked, setScale){
   if(!pdfDoc || mode!=="pdf"){ say("Open the plan first"); return null; }
   if(curDocId!==L.doc || pageNum!==L.page){
@@ -511,11 +485,12 @@ async function addAiItems(L, picked, setScale){
         for(let i=0; i<n; i++){
           let ok = false;
           if(locs[i] && typeof smartArea==="function"){
-            const p = toPlan(L, locs[i]), before = measurements.length;
-            const ring = rr => Array.from({length:10}, (_, k) => ({x:p.x + rr*Math.cos(k*Math.PI/5), y:p.y + rr*Math.sin(k*Math.PI/5)}));
-            for(const stroke of [[p, {x:p.x+0.5, y:p.y+0.5}], ring(3), ring(7)]){
+            const before = measurements.length, seeds = [toPlan(L, locs[i])], lab = labelAt(L, locs[i].near_text);
+            if(lab) seeds.push(lab);
+            const ring = (p, rr) => Array.from({length:10}, (_, k) => ({x:p.x + rr*Math.cos(k*Math.PI/5), y:p.y + rr*Math.sin(k*Math.PI/5)}));
+            seed: for(const p of seeds) for(const stroke of [[p, {x:p.x+0.5, y:p.y+0.5}], ring(p, 3), ring(p, 7), ring(p, 14)]){
               try{ smartArea(stroke, true); }catch(e){ console.warn("AI smart area", e); }
-              if(measurements.length > before){ ok = true; nTraced++; break; }
+              if(measurements.length > before){ ok = true; nTraced++; break seed; }
             }
             if(ok){ const m = measurements[measurements.length-1]; m.ai = true; m.cat = c.id; m.color = c.color; }
           }
@@ -588,7 +563,7 @@ function navHTML(){
     (next ? '<button class="btn primary" data-go="'+next[0]+'">'+(tab==="prices" || tab==="permits" ? "Next (or skip)" : "Next")+': '+next[1]+' →</button>' : '<button class="btn primary" data-go="print">🖨️ Print / Save the proposal as PDF</button>')+'</div>';
 }
 function renderTk(){
-  const tk = takeoffSummary(), plan = !!pdfDoc && mode==="pdf", has = tk.length > 0, ai = !!aiKey();
+  const tk = takeoffSummary(), plan = !!pdfDoc && mode==="pdf", has = tk.length > 0;
   const lastTrade = lsGet(LS.trade, "landscape");
   $("eMain").innerHTML = `
   <div class="eCard eHero"><h3>✨ Do it all for me</h3>
@@ -596,7 +571,6 @@ function renderTk(){
     <div class="eRow"><select id="eAutoTrade">${Object.keys(TRADE_NAMES).map(k => '<option value="'+k+'"'+(k===lastTrade ? " selected" : "")+'>'+esc(TRADE_NAMES[k])+'</option>').join("")}</select>
       ${has ? '<label class="eRow" style="gap:4px; font-size:12px"><input type="checkbox" id="eAutoRead"> Read the sheet again (you already have a takeoff)</label>' : ""}
       <button class="btn primary big" id="eAutoGo" ${plan || has ? "" : "disabled"}>✨ Do it all</button></div>
-    ${ai ? "" : '<p class="eD" style="margin-top:8px">First time? The AI needs to be connected once — you\'ll be shown how (2 minutes).</p>'}
     <div id="eAutoSteps"></div><div class="eErr" id="eErr" hidden></div></div>
   <div class="eCard"><h3>Step 1 · Takeoff</h3>
     ${has ? '<p class="eD">What\'s measured now (it updates as you measure):</p><table class="eTable"><tbody>'+tk.map(c => '<tr><td><b>'+esc(c.name)+'</b></td><td>'+esc(c.qty)+'</td></tr>').join("")+'</tbody></table>'
@@ -610,7 +584,6 @@ const TRADE_NAMES = {landscape:"Landscaping & hardscape", site:"Site work & pavi
 // ✨ Do it all: read the sheet → add everything → draft the estimate → write the proposal → show it
 async function autoBid(){
   const err = $("eErr"); err.hidden = true;
-  if(!aiKey()){ showKeySetup(autoBid); return; }
   const trade = $("eAutoTrade").value; lsSet(LS.trade, trade);
   const readIt = !!pdfDoc && mode==="pdf" && (!categories.length || ($("eAutoRead") && $("eAutoRead").checked));
   const list = [readIt && ["read", "Reading the sheet and measuring"], ["est", EST.lines.length ? "Keeping your estimate lines" : "Building the estimate"], ["prop", "Writing the proposal"]].filter(Boolean);
@@ -639,48 +612,8 @@ async function autoBid(){
     tab = "prop"; renderTab();
   }catch(e){ err.textContent = friendlyError(e)+" — you can carry on from the step that stopped."; err.hidden = false; if($("eAutoGo")) $("eAutoGo").disabled = false; }
 }
-// ---- connect the AI once: a short guide, the key, and a check that it works ----
-function showKeySetup(then){
-  let b = $("keyBack");
-  if(!b){
-    b = document.createElement("div"); b.className = "eBack"; b.id = "keyBack";
-    b.innerHTML = `<div class="eModal" style="width:520px" role="dialog" aria-label="Connect the AI">
-      <h3>🔌 Connect the AI — one time, about 2 minutes</h3>
-      <ol class="eSteps">
-        <li><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer" class="btn" style="display:inline-block;text-decoration:none">Open Anthropic Console ↗</a> and sign in (or create a free account).</li>
-        <li>Add a payment method under <b>Billing</b> (you pay per use — a sheet costs about 5–25¢).</li>
-        <li>Press <b>Create Key</b>, copy it, and paste it here:</li></ol>
-      <input id="keyIn" type="password" autocomplete="off" placeholder="sk-ant-…" style="width:100%; font-family:var(--mono)">
-      <div class="frow2" style="margin-top:10px"><label>AI model</label><select id="keyModel"><option value="claude-opus-5-6">Claude Opus 5.6 — best results</option><option value="claude-sonnet-5-6">Claude Sonnet 5.6 — about half the cost</option></select></div>
-      <p class="eD">The key is kept in this browser only — not in your projects or the cloud.</p>
-      <div class="eErr" id="keyErr" hidden></div>
-      <div class="actions"><button class="btn" id="keyDel">Disconnect</button><button class="btn" id="keyNo">Cancel</button><button class="btn primary" id="keyGo">Check & connect</button></div></div>`;
-    document.body.appendChild(b);
-    b.addEventListener("mousedown", e => { if(e.target===b) b.classList.remove("open"); });
-    $("keyNo").onclick = () => b.classList.remove("open");
-    $("keyDel").onclick = () => { lsSet(LS.key, ""); b.classList.remove("open"); say("AI disconnected from this browser"); syncAiStatus(); };
-    $("keyGo").onclick = async () => {
-      const k = $("keyIn").value.trim(), er = $("keyErr"); er.hidden = true;
-      if(!/^sk-ant-/.test(k)){ er.textContent = "That doesn't look like an Anthropic key — it starts with sk-ant-"; er.hidden = false; return; }
-      const go = $("keyGo"); go.disabled = true; go.textContent = "Checking…";
-      try{
-        const Anthropic = await loadSDK();
-        await new Anthropic({apiKey:k, dangerouslyAllowBrowser:true, maxRetries:1}).models.retrieve($("keyModel").value);
-        lsSet(LS.key, k); lsSet(LS.model, $("keyModel").value);
-        b.classList.remove("open"); say("✅ AI connected", 4000); syncAiStatus();
-        const f = b._then; b._then = null; if(typeof f==="function") f();
-      }catch(e){ er.textContent = friendlyError(e); er.hidden = false; }
-      finally{ go.disabled = false; go.textContent = "Check & connect"; }
-    };
-  }
-  b._then = then || null;
-  $("keyIn").value = aiKey(); $("keyModel").value = aiModel(); $("keyErr").hidden = true; $("keyDel").style.display = aiKey() ? "" : "none";
-  b.classList.add("open"); setTimeout(() => $("keyIn").focus(), 50);
-}
 function syncAiStatus(){
-  const s = $("aiStatus"); if(!s) return;
-  s.innerHTML = aiKey() ? '✅ AI connected ('+esc(aiModel()==="claude-sonnet-5-6" ? "Sonnet 5.6" : "Opus 5.6")+') · <a href="#" id="aiChange">change</a>' : '🔌 <a href="#" id="aiChange"><b>Connect the AI</b></a> (one time, 2 minutes)';
-  $("aiChange").onclick = e => { e.preventDefault(); showKeySetup(); };
+  const s = $("aiStatus"); if(s) s.textContent = "✅ Built-in AI — nothing to set up";
 }
 function jobCard(extra){
   const j = EST.job;
@@ -834,7 +767,6 @@ function linesFromTakeoff(){
 async function aiDraftEstimate(){
   const err = $("eErr"); err.hidden = true;
   if(!takeoffSummary().length){ err.textContent = "Measure something first (or use ✨ AI takeoff) — the AI drafts the estimate from your categories."; err.hidden = false; return; }
-  if(!aiKey()){ showKeySetup(); return; }
   const stop = busy($("eBusy"), "Drafting the estimate from your takeoff");
   try{
     const d = await draftEstimateCore();
@@ -850,7 +782,7 @@ async function draftEstimateCore(){
     const book = (lsGet(LS.book, []) || []).slice(-80);
     const schema = S.obj({lines:S.arr(S.obj({group:S.str, desc:S.str, category_id:S.str, measure:S.en("sf", "sy", "acre", "lf", "perim", "ea", "cy", "manual"), factor:S.num,
       manual_qty:S.num, unit:S.str, waste_pct:S.num, material_per_unit:S.num, labor_hours_per_unit:S.num, equipment_per_unit:S.num, sub_per_unit:S.num, note:S.str})), notes:S.arr(S.str)});
-    const r = await askClaude({effort:"high", maxTokens:32000, schema,
+    const r = await askAI({maxTokens:12000, schema,
       system:"You are a senior estimator for a small contracting business. You turn a quantity takeoff into a complete, practical estimate an owner can check line by line: the work items with material, labor production (hours per unit for a typical crew), equipment and subcontract costs per unit, plus the items a takeoff misses (mobilization, delivery, disposal/dumpster, prep, cleanup). Link each line to a takeoff category where its quantity comes from that category (measure + factor, e.g. mulch CY from a bed area, edging LF from a bed perimeter, base gravel from a paver area with factor 4in/12/27 for CY). Lines not tied to a category use measure \"manual\" with manual_qty. Material costs are typical contractor prices for the job's area; say in the note what each price assumes. Never inflate; when unsure, use a middle value and note it.",
       content:[{type:"text", text:"Job location: "+where+"\nLabor rate $/hr: "+EST.rates.labor+"\nTakeoff categories (id, name, quantities, notes, material estimate):\n"+
         tk.map(c => "- id "+c.id+": "+c.name+" — "+c.qty+(c.notes ? " — notes: "+c.notes : "")+(c.materials ? " — materials: "+c.materials : "")).join("\n")+
@@ -868,7 +800,18 @@ async function draftEstimateCore(){
     }
     d.n = n; return d;
 }
-// ======================= 🏷️ local prices (web search) =======================
+// ======================= 🏷️ local prices (AI estimates + the store's own search to check them) =======================
+const STORE_SEARCH = {
+  "Home Depot": q => "https://www.homedepot.com/s/"+encodeURIComponent(q),
+  "Lowe's": q => "https://www.lowes.com/search?searchTerm="+encodeURIComponent(q),
+  "Menards": q => "https://www.menards.com/main/search.html?search="+encodeURIComponent(q),
+  "Ace Hardware": q => "https://www.acehardware.com/search?query="+encodeURIComponent(q),
+  "Tractor Supply": q => "https://www.tractorsupply.com/tsc/search/"+encodeURIComponent(q),
+  "Walmart": q => "https://www.walmart.com/search?q="+encodeURIComponent(q),
+  "SiteOne Landscape Supply": q => "https://www.siteone.com/en/search/?text="+encodeURIComponent(q),
+};
+const gsearch = q => "https://www.google.com/search?q="+encodeURIComponent(q);
+function storeLink(store, q, zip){ const f = STORE_SEARCH[store]; return f ? f(q) : gsearch(q+" "+(store && !/local/i.test(store) ? store+" " : "supply yard ")+"near "+(zip||"")); }
 const RETAILERS = ["Home Depot", "Lowe's", "Menards", "Ace Hardware", "Tractor Supply", "Walmart", "SiteOne Landscape Supply", "Local supply yards & nurseries"];
 function renderPrices(){
   const P = EST.prices, matLines = EST.lines.filter(l => l.desc);
@@ -877,20 +820,20 @@ function renderPrices(){
   for(const p of res){
     const l = lineById(p.line_id);
     rows += `<tr><td>${esc(l ? l.desc : "(line removed)")}</td><td>${esc(p.retailer)}${p.store ? '<div class="eSrc">'+esc(p.store)+'</div>' : ""}</td>
-      <td>${link(p.url, p.product || "link")}<div class="eSrc">${esc(p.note)}</div></td>
+      <td>${esc(p.product)} · ${link(p.url, "check price ↗")}<div class="eSrc">${esc(p.note)}</div></td>
       <td class="n">${money(p.price)}<div class="eSrc">${esc(p.price_unit)}</div></td>
       <td class="n"><b>${money(p.price_per_line_unit)}</b> / ${esc(p.line_unit || (l ? lineUnit(l) : ""))}<div class="eSrc" title="${esc(p.conversion)}">${esc(p.conversion.slice(0, 80))}</div></td>
       <td>${l ? '<button class="btn" data-use="'+esc(p.line_id)+'" data-pr="'+p.price_per_line_unit+'" data-u="'+esc(p.url)+'" data-r="'+esc(p.retailer)+'">Use</button>' : ""}</td></tr>`;
   }
   $("eMain").innerHTML = jobCard() + `<div class="eCard"><h3>🏷️ Local material prices</h3>
-    <p class="eD">Claude searches the web for today's prices at the stores you pick, near the job's zip code, for the materials in your estimate — each price with its link, converted to the line's unit (e.g. $ per bag → $ per CY). Store prices change and online prices can differ from the store's: open the link to confirm before you bid.</p>
+    <p class="eD">The AI gives the typical price at the stores you pick, near the job's zip code, for the materials in your estimate — converted to the line's unit (e.g. $ per bag → $ per CY). These are estimates: each one has a link that opens that store's own search for the product, so you can check today's price before you bid.</p>
     <div class="eRow" id="eRet">${RETAILERS.map(r => '<label class="eRow" style="gap:4px"><input type="checkbox" value="'+esc(r)+'"'+(P.retailers.includes(r) ? " checked" : "")+'> '+esc(r)+'</label>').join("")}</div>
     <div class="eRow" style="margin-top:10px"><span class="eD" style="margin:0">${matLines.length ? "Lines to price:" : "Add estimate lines first."}</span>
       ${matLines.length ? '<select id="ePrLines" multiple size="'+Math.min(6, matLines.length)+'" style="min-width:260px">'+matLines.map(l => '<option value="'+esc(l.id)+'" selected>'+esc(l.desc+" ("+lineUnit(l)+")")+'</option>').join("")+'</select>' : ""}
-      <button class="btn primary" id="ePrGo" ${matLines.length ? "" : "disabled"}>🔎 Find local prices</button></div>
+      <button class="btn primary" id="ePrGo" ${matLines.length ? "" : "disabled"}>🔎 Get local prices</button></div>
     <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div>
-    ${res.length ? `<p class="eD" style="margin-top:10px">Checked ${esc(P.at)} near ${esc([EST.job.city, EST.job.state, EST.job.zip].filter(Boolean).join(", "))}</p>
-      <div class="eTableWrap"><table class="eTable"><thead><tr><th>Estimate line</th><th>Store</th><th>Product</th><th class="n">Price</th><th class="n">Per line unit</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${res.length ? `<p class="eD" style="margin-top:10px">AI estimates from ${esc(P.at)} near ${esc([EST.job.city, EST.job.state, EST.job.zip].filter(Boolean).join(", "))}</p>
+      <div class="eTableWrap"><table class="eTable"><thead><tr><th>Estimate line</th><th>Store</th><th>Product</th><th class="n">Typical price</th><th class="n">Per line unit</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
       ${P.sources.length ? '<p class="eSrc" style="margin-top:8px">Sources: '+P.sources.slice(0, 20).map(s => link(s.url, s.title || hostOf(s.url))).join(" · ")+'</p>' : ""}` : ""}
   </div>`;
   wireJob($("eMain"));
@@ -898,63 +841,60 @@ function renderPrices(){
   if($("ePrGo")) $("ePrGo").onclick = findPrices;
   $("eMain").querySelectorAll("[data-use]").forEach(b => b.onclick = () => {
     const l = lineById(b.dataset.use); if(!l) return;
-    l.mat = r2(num(b.dataset.pr)); l.src = "🏷️ "+b.dataset.r+" price, "+P.at+(b.dataset.u ? " — "+b.dataset.u : "");
+    l.mat = r2(num(b.dataset.pr)); l.src = "🏷️ "+b.dataset.r+" typical price (AI estimate), "+P.at+(b.dataset.u ? " — check: "+b.dataset.u : "");
     changed(); updHdr(); say("Material price set to "+money(l.mat)+" / "+lineUnit(l)+" for "+l.desc);
   });
-}
-function userLoc(){
-  const J = EST.job;
-  return J.city || J.state ? Object.assign({type:"approximate", country:"US"}, J.city ? {city:J.city} : {}, J.state ? {region:J.state} : {}) : null;
 }
 async function findPrices(){
   const err = $("eErr"); err.hidden = true;
   const J = EST.job;
   if(!J.zip && !J.city){ err.textContent = "Type the job's zip code (or city) first."; err.hidden = false; return; }
-  if(!aiKey()){ showKeySetup(); return; }
   const ids = $("ePrLines") ? [...$("ePrLines").selectedOptions].map(o => o.value) : [];
   const lines = EST.lines.filter(l => ids.includes(l.id)).slice(0, 20);
   if(!lines.length){ err.textContent = "Pick the lines to price."; err.hidden = false; return; }
   const stores = EST.prices.retailers.length ? EST.prices.retailers : ["Home Depot", "Lowe's"];
-  const stop = busy($("eBusy"), "Searching store prices near "+(J.zip || J.city)+" — about 1–3 minutes");
+  const stop = busy($("eBusy"), "Getting typical prices near "+(J.zip || J.city)+" — under a minute");
   $("ePrGo").disabled = true;
   try{
-    const r = await askClaude({effort:"medium", maxTokens:24000, web: Math.min(30, 4 + lines.length*2), userLocation:userLoc(),
-      system:"You find current retail prices of construction and landscape materials for a contractor's estimate. Search the stores' websites and other current listings for products that match each estimate line, preferring stores near the given zip code. For each line give the best 1–3 matches (different stores when possible). Convert each price to the estimate line's unit and say how (for example a 2 cu ft bag at $4.48 → $60.48 per CY since 13.5 bags make a CY). Use only prices you actually found on a page, with that page's URL; never invent a price or URL. If a line can't be priced at these stores, leave it out and say so in notes.",
+    const schema = S.obj({results:S.arr(S.obj({line_id:S.str, retailer:S.str, product:S.str, search:S.str, price:S.num, price_unit:S.str,
+      price_per_line_unit:S.num, line_unit:S.str, conversion:S.str, note:S.str})), notes:S.arr(S.str)});
+    const r = await askAI({maxTokens:8000, schema,
+      system:"You know typical retail prices of construction and landscape materials at US stores. For each estimate line give the typical shelf price of a product that matches it at 1–3 of the given stores (different stores when possible), for the job's area. Give the product as a store would list it (size, type, brand if usual) and a short search phrase a person would type in that store's website to find it. Convert each price to the estimate line's unit and say how (for example a 2 cu ft bag at $4.48 → $60.48 per CY since 13.5 bags make a CY). Use realistic middle prices for the region, never inflated. These are estimates the contractor will check, so if you don't know a price, leave that line out and say so in notes.",
       content:[{type:"text", text:"Job zip code: "+(J.zip||"?")+" · "+[J.city, J.state].filter(Boolean).join(", ")+"\nStores: "+stores.join(", ")+"\nToday: "+today()+
-        "\n\nEstimate lines (id | description | unit | notes):\n"+lines.map(l => l.id+" | "+l.desc+" | "+lineUnit(l)+" | "+(l.note||"").slice(0, 200)).join("\n")+
-        "\n\nAnswer with only a JSON object in a ```json block, shaped: {\"results\":[{\"line_id\":\"\",\"retailer\":\"\",\"store\":\"store or area if known\",\"product\":\"\",\"url\":\"\",\"price\":0,\"price_unit\":\"e.g. per 2 cu ft bag\",\"price_per_line_unit\":0,\"line_unit\":\"\",\"conversion\":\"\",\"note\":\"in stock / delivery / sale ends …\"}],\"notes\":[\"\"]}"}]});
+        "\n\nEstimate lines (id | description | unit | notes):\n"+lines.map(l => l.id+" | "+l.desc+" | "+lineUnit(l)+" | "+(l.note||"").slice(0, 200)).join("\n")}]});
     const d = parseJSON(r.text), ok = new Set(lines.map(l => l.id));
-    const got = (d.results || []).map(cleanPrice).filter(p => ok.has(p.line_id) && (p.price > 0 || p.price_per_line_unit > 0));
+    const got = (d.results || []).map(x => { const c = cleanPrice(x); c.url = storeLink(c.retailer, String(x.search || c.product || "").slice(0, 120), J.zip); c.note = c.note || "typical price — check it"; return c; })
+      .filter(p => ok.has(p.line_id) && (p.price > 0 || p.price_per_line_unit > 0));
     EST.prices.results = [...EST.prices.results.filter(p => !ok.has(p.line_id)), ...got];
-    EST.prices.sources = r.sources.slice(0, 60).map(s => ({url:safeUrl(s.url), title:String(s.title||"").slice(0, 200)})).filter(s => s.url);
+    EST.prices.sources = [];
     EST.prices.at = today();
     changed(); renderTab();
     if(Array.isArray(d.notes) && d.notes.filter(Boolean).length){ const e2 = $("eErr"); e2.style.color = "var(--dim)"; e2.textContent = d.notes.filter(Boolean).join(" · "); e2.hidden = false; }
-    say("🏷️ "+got.length+" prices found — press Use to put one in the estimate", 6000);
+    say("🏷️ "+got.length+" typical prices — check one with its link, then press Use", 6000);
   }catch(e){ err.textContent = friendlyError(e); err.hidden = false; if($("ePrGo")) $("ePrGo").disabled = false; }
   finally{ stop(); }
 }
 
-// ======================= 🏛️ permits (web search) =======================
+// ======================= 🏛️ permits (AI guidance + links to the city's own pages) =======================
 function renderPermits(){
   const P = EST.permits;
   let h = jobCard() + `<div class="eCard"><h3>🏛️ Permits for this job</h3>
-    <p class="eD">Claude searches the city's and county's own websites for what this job's work needs: which permits, fees, where and how to apply, inspections, contractor licences — and how to look up the permits already on file for the property. Rules change and depend on the details: confirm with the building department before you start work.</p>
+    <p class="eD">The AI tells you what this job's work usually needs in that city: which permits, typical fees, how to apply, inspections and contractor licences — with links to find the building department, its permit portal and the permits already on file for the property. Rules change and depend on the details: confirm with the building department before you start work.</p>
     <label class="eF" style="max-width:none">Work description (filled from the estimate — edit it)<textarea id="ePmWork" rows="3">${esc(workDescription())}</textarea></label>
     <div class="eRow" style="margin-top:8px"><button class="btn primary" id="ePmGo">🔎 Look up permits</button></div>
     <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div></div>`;
   if(P){
     const d = P.department, cls = {required:"req", likely:"lo", maybe:"", "not needed":"hi"};
-    h += `<div class="eCard"><h3>${esc(P.jurisdiction || "Jurisdiction")} <span class="eSrc">checked ${esc(P.at)}</span></h3>
-      ${d.name ? '<p class="eD"><b>'+esc(d.name)+'</b>'+(d.phone ? " · "+esc(d.phone) : "")+(d.address ? " · "+esc(d.address) : "")+(d.url ? " · "+link(d.url, "website") : "")+(d.portal ? " · "+link(d.portal, "online permit portal") : "")+'</p>' : ""}
+    h += `<div class="eCard"><h3>${esc(P.jurisdiction || "Jurisdiction")} <span class="eSrc">AI guidance, ${esc(P.at)} — confirm with the city</span></h3>
+      ${d.name ? '<p class="eD"><b>'+esc(d.name)+'</b>'+(d.phone ? " · "+esc(d.phone) : "")+(d.address ? " · "+esc(d.address) : "")+(d.url ? " · "+link(d.url, "find their website ↗") : "")+(d.portal ? " · "+link(d.portal, "find the permit portal ↗") : "")+'</p>' : ""}
       <table class="eTable"><thead><tr><th>Permit</th><th>Needed?</th><th>Why</th><th>Fee</th><th></th></tr></thead><tbody>
-      ${P.permits.map((x, i) => '<tr><td><b>'+esc(x.name)+'</b>'+(x.notes ? '<div class="eSrc">'+esc(x.notes)+'</div>' : "")+'</td><td><span class="eChip '+(cls[x.needed]||"")+'">'+esc(x.needed)+'</span></td><td>'+esc(x.why)+'</td><td>'+esc(x.fee)+'</td><td>'+(x.url ? link(x.url, "details") : "")+
+      ${P.permits.map((x, i) => '<tr><td><b>'+esc(x.name)+'</b>'+(x.notes ? '<div class="eSrc">'+esc(x.notes)+'</div>' : "")+'</td><td><span class="eChip '+(cls[x.needed]||"")+'">'+esc(x.needed)+'</span></td><td>'+esc(x.why)+'</td><td>'+esc(x.fee)+'</td><td>'+(x.url ? link(x.url, "look it up ↗") : "")+
         (x.needed!=="not needed" ? ' <button class="btn" data-pfee="'+i+'" title="Add a line for this permit to the estimate">＋ Estimate</button>' : "")+'</td></tr>').join("")}
       </tbody></table>
       ${P.licensing.length ? '<h3 style="margin-top:12px">Contractor licensing</h3><ul>'+P.licensing.map(x => '<li><b>'+esc(x.name)+'</b> — '+esc(x.notes)+(x.url ? " "+link(x.url, "link") : "")+'</li>').join("")+'</ul>' : ""}
       ${P.inspections.length ? '<h3 style="margin-top:12px">Inspections</h3><ul>'+P.inspections.map(x => '<li>'+esc(x)+'</li>').join("")+'</ul>' : ""}
       ${P.timeline ? '<p class="eD"><b>Timeline:</b> '+esc(P.timeline)+'</p>' : ""}
-      <h3 style="margin-top:12px">Permit history for the property</h3><p class="eD">${esc(P.records.how)} ${P.records.url ? link(P.records.url, "Look up permits on file") : ""}</p>
+      <h3 style="margin-top:12px">Permit history for the property</h3><p class="eD">${esc(P.records.how)} ${P.records.url ? link(P.records.url, "Find the permits on file ↗") : ""}</p>
       ${P.records.found.length ? '<table class="eTable"><thead><tr><th>Permit #</th><th>Type</th><th>Status</th><th>Date</th><th>Description</th></tr></thead><tbody>'+P.records.found.map(x => '<tr><td>'+esc(x.number)+'</td><td>'+esc(x.type)+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.date)+'</td><td>'+esc(x.desc)+'</td></tr>').join("")+'</tbody></table>' : ""}
       ${P.notes.length ? '<div class="eNote">'+P.notes.map(esc).join("<br>")+'</div>' : ""}
       ${P.sources.length ? '<p class="eSrc">Sources: '+P.sources.slice(0, 20).map(s => link(s.url, s.title || hostOf(s.url))).join(" · ")+'</p>' : ""}</div>`;
@@ -979,17 +919,22 @@ async function findPermits(){
   const err = $("eErr"); err.hidden = true;
   const J = EST.job;
   if(!(J.city || J.zip)){ err.textContent = "Type the job's city and state (or zip code) first."; err.hidden = false; return; }
-  if(!aiKey()){ showKeySetup(); return; }
   const work = $("ePmWork").value.trim().slice(0, 4000);
-  const stop = busy($("eBusy"), "Searching "+([J.city, J.state].filter(Boolean).join(", ") || J.zip)+" building department sites — about 1–3 minutes");
+  const stop = busy($("eBusy"), "Checking permits for "+([J.city, J.state].filter(Boolean).join(", ") || J.zip)+" — under a minute");
   $("ePmGo").disabled = true;
   try{
-    const r = await askClaude({effort:"high", maxTokens:24000, web:20, userLocation:userLoc(),
-      system:"You help a contractor find the permits a job needs. Work out which city, town or village (and county) has jurisdiction over the property, then search that jurisdiction's own official websites first (building department, code enforcement, zoning, DPW/engineering for sidewalks and curb cuts, county and state rules where they apply, e.g. county home-improvement contractor licences). Say which permits this work needs (required / likely / maybe / not needed) and why, published fees, how and where to apply (online portal), inspections, typical review time, and contractor licensing. For the property's permit history: give the official way to look it up (online lookup, FOIL/records request, or in person) with its link, and list any permits on file only if a public page you found shows them. Use only facts from pages you found, with their links; never invent a fee, a permit number or a URL. Say plainly when something must be confirmed with the department.",
-      content:[{type:"text", text:"Property: "+[J.address, J.city, J.state, J.zip].filter(Boolean).join(", ")+"\nWork: "+work+"\nToday: "+today()+
-        "\n\nAnswer with only a JSON object in a ```json block, shaped: {\"jurisdiction\":\"\",\"department\":{\"name\":\"\",\"phone\":\"\",\"address\":\"\",\"url\":\"\",\"portal\":\"\"},\"permits\":[{\"name\":\"\",\"needed\":\"required|likely|maybe|not needed\",\"why\":\"\",\"fee\":\"\",\"url\":\"\",\"notes\":\"\"}],\"licensing\":[{\"name\":\"\",\"notes\":\"\",\"url\":\"\"}],\"records\":{\"how\":\"\",\"url\":\"\",\"found\":[{\"number\":\"\",\"type\":\"\",\"status\":\"\",\"date\":\"\",\"desc\":\"\"}]},\"inspections\":[\"\"],\"timeline\":\"\",\"notes\":[\"\"]}"}]});
-    const d = parseJSON(r.text);
-    d.at = today(); d.sources = r.sources;
+    const schema = S.obj({jurisdiction:S.str, department:S.obj({name:S.str, phone:S.str, address:S.str}),
+      permits:S.arr(S.obj({name:S.str, needed:S.en("required", "likely", "maybe", "not needed"), why:S.str, fee:S.str, notes:S.str})),
+      licensing:S.arr(S.obj({name:S.str, notes:S.str})), records:S.obj({how:S.str}), inspections:S.arr(S.str), timeline:S.str, notes:S.arr(S.str)});
+    const r = await askAI({maxTokens:6000, schema,
+      system:"You help a contractor find the permits a job needs. Work out which city, town or village (and county) has jurisdiction over the property and name its building department. Say which permits this work usually needs there (required / likely / maybe / not needed) and why, the usual fee or how it is worked out (write \"ask the department\" when you don't know it), how to apply, inspections, typical review time and contractor licensing (state, county or city licences, e.g. a county home-improvement licence). For the property's permit history say how it's usually looked up there (online lookup, records/FOIL request, or in person). Never invent a phone number, address, permit number or fee; leave a field empty instead. Say plainly what must be confirmed with the department.",
+      content:[{type:"text", text:"Property: "+[J.address, J.city, J.state, J.zip].filter(Boolean).join(", ")+"\nWork: "+work+"\nToday: "+today()}]});
+    const d = parseJSON(r.text), place = [d.jurisdiction || J.city, J.state].filter(Boolean).join(" ");
+    d.at = today(); d.sources = [];
+    d.department = Object.assign({}, d.department, {url:gsearch(place+" building department permits"), portal:gsearch(place+" building permit online portal apply")});
+    (d.permits || []).forEach(x => { if(x) x.url = gsearch(place+" "+x.name+" permit"); });
+    (d.licensing || []).forEach(x => { if(x) x.url = gsearch(x.name+" "+(J.state||"")); });
+    d.records = {how:(d.records && d.records.how) || "", url:gsearch(place+" property permit history lookup"+(J.address ? " "+J.address : "")), found:[]};
     EST.permits = cleanPermits(d);
     changed(); renderTab();
     say("🏛️ Permits found for "+(EST.permits.jurisdiction || "the job"), 5000);
@@ -1149,7 +1094,6 @@ function mailProposal(){
 async function aiScope(){
   const err = $("eErr"); err.hidden = true;
   if(!EST.lines.length && !categories.length){ err.textContent = "Build the estimate first — the scope is written from it."; err.hidden = false; return; }
-  if(!aiKey()){ showKeySetup(); return; }
   const P = EST.proposal;
   if((P.scope || P.intro) && !confirmReplace()) return;
   const stop = busy($("eBusy"), "Writing the scope of work");
@@ -1162,7 +1106,7 @@ async function scopeCore(){
     const items = EST.lines.length ? EST.lines.map(l => "["+(l.group||"General")+"] "+l.desc+" — "+nfmt(lineQty(l), 2)+" "+lineUnit(l)+(l.note ? " ("+l.note.slice(0, 160)+")" : ""))
       : takeoffSummary().map(c => "["+c.name+"] "+c.qty+(c.notes ? " ("+c.notes+")" : ""));
     const schema = S.obj({intro:S.str, scope:S.arr(S.obj({title:S.str, bullets:S.arr(S.str)})), exclusions:S.arr(S.str), schedule:S.str, warranty:S.str});
-    const r = await askClaude({effort:"medium", maxTokens:16000, schema,
+    const r = await askAI({maxTokens:8000, schema,
       system:"You write clear, professional proposals for a contracting business to send to homeowners and property managers. Plain words a customer understands, specific quantities and materials, no prices (the proposal shows them separately), no promises the estimate doesn't support. One scope section per estimate section, 2–8 bullets each. Exclusions: the usual items not included for this kind of work (e.g. permits if not listed, rock removal, irrigation repairs, utility relocation). Keep the intro to 2 sentences.",
       content:[{type:"text", text:"Company: "+(company().name || "the contractor")+"\nCustomer: "+(EST.job.client.name || "the customer")+"\nProject: "+[(typeof projectName!=="undefined" && projectName) || "", EST.job.address, EST.job.city, EST.job.state].filter(Boolean).join(", ")+
         "\nEstimate lines:\n"+items.join("\n")+"\n\nWrite the proposal text."}]});
