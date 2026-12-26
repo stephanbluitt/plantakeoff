@@ -18,9 +18,9 @@
 // this browser only and is never saved with projects. All numbers in the estimate are worked out here — never by the AI.
 (function(){
 "use strict";
-const VER = "3.12.0";
+const VER = "3.12.1";
 const MODEL_DEFAULT = "claude-opus-5-6";
-const LS = {key:"pt.ai.key", model:"pt.ai.model", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob"};
+const LS = {rates:"pt.est.rates", key:"pt.ai.key", model:"pt.ai.model", trade:"pt.ai.trade", simple:"pt.est.simple", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob"};
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const num = v => { const n = parseFloat(String(v==null ? "" : v).replace(/[$,\s]/g, "")); return Number.isFinite(n) ? n : 0; };
@@ -50,7 +50,7 @@ const aiKey = () => String(lsGet(LS.key, "") || "");
 const aiModel = () => String(lsGet(LS.model, MODEL_DEFAULT) || MODEL_DEFAULT);
 function friendlyError(e){
   const A = window.Anthropic || {};
-  if(A.AuthenticationError && e instanceof A.AuthenticationError) return "Your Anthropic API key wasn't accepted — check it in ✨ AI settings.";
+  if(A.AuthenticationError && e instanceof A.AuthenticationError) return "Your Anthropic API key wasn't accepted — connect the AI again (✨ AI → change).";
   if(A.PermissionDeniedError && e instanceof A.PermissionDeniedError) return "This API key isn't allowed to use that model or feature.";
   if(A.RateLimitError && e instanceof A.RateLimitError) return "Too many AI requests right now — wait a minute and try again.";
   if(A.BadRequestError && e instanceof A.BadRequestError) return "The AI couldn't take this request: "+((e.error && e.error.error && e.error.error.message) || e.message);
@@ -61,7 +61,7 @@ function friendlyError(e){
 // one request: adaptive thinking, structured JSON when a schema is given, web search when asked; long answers stream
 async function askClaude({system, content, schema, effort, web, maxTokens, userLocation, onTick}){
   const key = aiKey();
-  if(!key) throw new Error("Add your Anthropic API key first (✨ AI → Settings).");
+  if(!key) throw new Error("Connect the AI first (✨ AI).");
   const Anthropic = await loadSDK();
   const client = new Anthropic({apiKey:key, dangerouslyAllowBrowser:true, maxRetries:2, timeout:15*60*1000});
   const params = {
@@ -116,7 +116,7 @@ function busy(el, label){
 function freshEst(){
   const last = lsGet(LS.job, {}) || {};
   return {v:1, job:{zip:last.zip||"", city:last.city||"", state:last.state||"", address:"", client:{name:"", email:"", phone:"", address:""}},
-    lines:[], rates:{labor:65, tax:8.875, taxOn:true, contingency:5, overhead:10, markup:20, crew:3, hrsDay:8},
+    lines:[], rates:Object.assign({labor:65, tax:8.875, taxOn:true, contingency:5, overhead:10, markup:25, crew:3, hrsDay:8}, lsGet(LS.rates, {}) || {}),
     prices:{retailers:["Home Depot", "Lowe's"], results:[], sources:[], at:""}, permits:null,
     proposal:{number:"", date:"", valid:30, show:"sections", intro:"", scope:"", exclusions:"", schedule:"", terms:"", deposit:30, progress:40, final:30, warranty:"", notes:""}};
 }
@@ -169,6 +169,7 @@ function cleanPermits(p){
     inspections:arr(p.inspections, x => s(x, 400)), timeline:s(p.timeline, 600), notes:arr(p.notes, x => s(x, 600)),
     sources:arr(p.sources, x => ({url:safeUrl(x && x.url), title:s(x && x.title, 200)})).filter(x => x.url)};
 }
+function saveRates(){ lsSet(LS.rates, EST.rates); }
 function changed(){
   window.__changeSoon = true;   // the cloud copy follows within seconds
   if(typeof scheduleAutosave==="function") scheduleAutosave(); else window.__isDirty = true;
@@ -344,17 +345,14 @@ function aiModalHTML(){
     <div class="frow2"><label>Focus (optional)</label><input id="aiFocus" placeholder="e.g. only new planting and pavers; skip existing trees"></div>
     <div class="frow2"><label>Detail</label><select id="aiDetail"><option value="std">Standard — whole sheet (faster)</option><option value="high">High — whole sheet + 4 close-ups (small text, busy sheets)</option></select></div>
     <div class="eNote" id="aiWhere"></div>
-    <details id="aiSet"><summary style="cursor:pointer;font-weight:700;margin:6px 0">⚙️ AI settings</summary>
-      <div class="frow2" style="margin-top:8px"><label>Anthropic API key</label><input id="aiKey" type="password" autocomplete="off" placeholder="sk-ant-…"></div>
-      <div class="frow2"><label>Model</label><select id="aiModel"><option value="claude-opus-5-6">Claude Opus 5.6 (best)</option><option value="claude-sonnet-5-6">Claude Sonnet 5.6 (cheaper)</option></select></div>
-      <p class="eD">The key stays in this browser only (not in projects or the cloud). Make one at console.anthropic.com → API keys. Each sheet read costs a few cents to about a quarter; prices and permit searches a little more.</p>
-    </details>
+    <p class="eD" id="aiStatus" style="margin:6px 0 0"></p>
   </div>
   <div class="eBusy" id="aiBusy"></div>
   <div class="eErr" id="aiErr" hidden></div>
   <div id="aiResult"></div>
   <div class="actions" id="aiActs">
     <button class="btn" id="aiClose">Close</button>
+    <button class="btn" id="aiAll" title="Takeoff, estimate and proposal in one go">✨ Do it all (estimate + proposal too)</button>
     <button class="btn primary" id="aiGo">✨ Read this sheet</button>
   </div></div>`;
 }
@@ -365,15 +363,15 @@ function ensureAiModal(){
   b.addEventListener("mousedown", e => { if(e.target===b) closeAi(); });
   $("aiClose").onclick = closeAi;
   $("aiGo").onclick = runAiTakeoff;
-  $("aiKey").onchange = e => { lsSet(LS.key, e.target.value.trim()); };
-  $("aiModel").onchange = e => { lsSet(LS.model, e.target.value); };
+  $("aiAll").onclick = () => { closeAi(); openPanel("tk"); };
   return b;
 }
 function closeAi(){ const b = $("aiBack"); if(b) b.classList.remove("open"); }
 function openAi(){
+  if(!aiKey()){ showKeySetup(openAi); return; }
   const b = ensureAiModal();
-  $("aiKey").value = aiKey(); $("aiModel").value = aiModel();
-  if(!aiKey()) $("aiSet").open = true;
+  syncAiStatus();
+  $("aiTrade").value = lsGet(LS.trade, "landscape");
   const ok = !!pdfDoc && mode==="pdf";
   $("aiWhere").innerHTML = ok ? "Sheet: <b>"+esc(docMeta(curDocId) ? docMeta(curDocId).name : pdfName)+"</b> · page "+pageNum+" of "+pageCount+
     (getFPU()==null ? " · <b>scale not set</b> — the AI will read it from the sheet if it's written there" : "") : "Open a plan (Plan view) to read a sheet with AI.";
@@ -382,27 +380,31 @@ function openAi(){
   $("aiErr").hidden = true;
   b.classList.add("open");
 }
+// the sheet on screen → what the AI found on it (nothing is added yet)
+async function readSheet(trade, focus, detail){
+  const sh = await sheetForAI(detail);
+  const content = [];
+  sh.imgs.forEach((im, i) => {
+    content.push({type:"text", text: i===0 ? "Image 1: the whole sheet, "+im.W+"×"+im.H+" px." :
+      "Image "+(i+1)+": close-up, "+im.W+"×"+im.H+" px, covering image-1 pixels x "+Math.round(im.x0*sh.imgs[0].s)+"–"+Math.round((im.x0+im.W/im.s)*sh.imgs[0].s)+
+      ", y "+Math.round(im.y0*sh.imgs[0].s)+"–"+Math.round((im.y0+im.H/im.s)*sh.imgs[0].s)+"."});
+    content.push({type:"image", source:{type:"base64", media_type:"image/jpeg", data:im.data}});
+  });
+  content.push({type:"text", text:"Words printed on the sheet (x,y on image 1, then the text):\n"+(sh.words || "(none — this may be a scanned sheet)")});
+  content.push({type:"text", text:"Trade: "+TRADES[trade]+(focus ? "\nFocus from the estimator: "+focus : "")+"\nDo the takeoff for this sheet."});
+  const r = await askClaude({system:TAKEOFF_SYSTEM, content, schema:takeoffSchema(), effort:"high", maxTokens:48000});
+  const data = parseJSON(r.text);
+  return {doc:sh.doc, page:sh.page, imgs:sh.imgs.map(im => ({s:im.s, x0:im.x0, y0:im.y0, W:im.W, H:im.H})), data, trade};
+}
 async function runAiTakeoff(){
   const err = $("aiErr"); err.hidden = true;
-  if(!aiKey()){ $("aiSet").open = true; $("aiKey").focus(); err.textContent = "Add your Anthropic API key first."; err.hidden = false; return; }
+  if(!aiKey()){ showKeySetup(); return; }
   if(!pdfDoc || mode!=="pdf"){ err.textContent = "Open a plan first."; err.hidden = false; return; }
   const go = $("aiGo"); go.disabled = true;
   const stop = busy($("aiBusy"), "Reading the sheet — usually under 2 minutes");
   try{
-    const trade = $("aiTrade").value, focus = $("aiFocus").value.trim(), detail = $("aiDetail").value;
-    const sh = await sheetForAI(detail);
-    const content = [];
-    sh.imgs.forEach((im, i) => {
-      content.push({type:"text", text: i===0 ? "Image 1: the whole sheet, "+im.W+"×"+im.H+" px." :
-        "Image "+(i+1)+": close-up, "+im.W+"×"+im.H+" px, covering image-1 pixels x "+Math.round(im.x0*sh.imgs[0].s)+"–"+Math.round((im.x0+im.W/im.s)*sh.imgs[0].s)+
-        ", y "+Math.round(im.y0*sh.imgs[0].s)+"–"+Math.round((im.y0+im.H/im.s)*sh.imgs[0].s)+"."});
-      content.push({type:"image", source:{type:"base64", media_type:"image/jpeg", data:im.data}});
-    });
-    content.push({type:"text", text:"Words printed on the sheet (x,y on image 1, then the text):\n"+(sh.words || "(none — this may be a scanned sheet)")});
-    content.push({type:"text", text:"Trade: "+TRADES[trade]+(focus ? "\nFocus from the estimator: "+focus : "")+"\nDo the takeoff for this sheet."});
-    const r = await askClaude({system:TAKEOFF_SYSTEM, content, schema:takeoffSchema(), effort:"high", maxTokens:48000});
-    const data = parseJSON(r.text);
-    aiLast = {doc:sh.doc, page:sh.page, imgs:sh.imgs.map(im => ({s:im.s, x0:im.x0, y0:im.y0, W:im.W, H:im.H})), data, trade};
+    aiLast = await readSheet($("aiTrade").value, $("aiFocus").value.trim(), $("aiDetail").value);
+    lsSet(LS.trade, $("aiTrade").value);
     showAiResult(aiLast);
   }catch(e){ err.textContent = friendlyError(e); err.hidden = false; }
   finally{ stop(); go.disabled = false; }
@@ -458,22 +460,35 @@ function findOrMakeCat(name, spec){
   return c;
 }
 async function applyAi(L){
-  if(!pdfDoc || mode!=="pdf"){ say("Open the plan first"); return; }
-  if(curDocId!==L.doc || pageNum!==L.page){
-    if(typeof showDoc==="function"){ await showDoc(L.doc, L.page, {focus:true}); await new Promise(r => setTimeout(r, 900)); }
-    if(curDocId!==L.doc || pageNum!==L.page){ say("Go back to the sheet the AI read (page "+L.page+") to add its items"); return; }
-  }
   const items = L.data.items || [], picked = [];
   document.querySelectorAll("[data-ai]").forEach(cb => { if(cb.checked){ const i = +cb.dataset.ai, it = items[i]; if(it){ const nm = document.querySelector('[data-ainame="'+i+'"]'); picked.push(Object.assign({}, it, {category: nm && nm.value.trim() ? nm.value.trim() : it.category})); } } });
   if(!picked.length && !$("aiScale")){ say("Tick at least one item"); return; }
   const go = $("aiGo"); go.disabled = true;
   const stop = busy($("aiBusy"), "Adding to the takeoff");
+  try{
+    const n = await addAiItems(L, picked, !!($("aiScale") && $("aiScale").checked));
+    if(!n) return;
+    closeAi();
+    say(addedText(n)+" — check them; ⌘Z takes it all back", 9000);
+  }finally{ stop(); go.disabled = false; }
+}
+function addedText(n){
+  return "✨ Added "+([n.area && n.area+" area"+(n.area>1?"s":"")+(n.traced ? " ("+n.traced+" traced on the plan)" : ""), n.line && n.line+" line"+(n.line>1?"s":""), n.count && n.count+" count"+(n.count>1?"s":"")].filter(Boolean).join(", ") || "nothing")+
+    (n.fail ? " · "+n.fail+" space"+(n.fail>1?"s":"")+" couldn't be traced" : "");
+}
+// the items the AI found → normal measurements on the sheet it read
+async function addAiItems(L, picked, setScale){
+  if(!pdfDoc || mode!=="pdf"){ say("Open the plan first"); return null; }
+  if(curDocId!==L.doc || pageNum!==L.page){
+    if(typeof showDoc==="function"){ await showDoc(L.doc, L.page, {focus:true}); await new Promise(r => setTimeout(r, 900)); }
+    if(curDocId!==L.doc || pageNum!==L.page){ say("Go back to the sheet the AI read (page "+L.page+") to add its items"); return null; }
+  }
   await new Promise(r => setTimeout(r, 30));
   const keepCat = activeCatId, keepCut = typeof smartCut!=="undefined" ? smartCut : false;
   let nArea = 0, nTraced = 0, nLine = 0, nCount = 0, nFail = 0;
   try{
     pushHistory();
-    const sc = $("aiScale") && $("aiScale").checked ? aiScaleFound(L.data) : null;
+    const sc = setScale && getFPU()==null ? aiScaleFound(L.data) : null;
     if(sc){ ftPerUnit[PK()] = sc.ratio/12/72; scaleLabels[PK()] = sc.label; docScale[curDocId] = {fpu:sc.ratio/12/72, label:sc.label}; scaleLabel = sc.label; }
     try{ smartCut = false; }catch{}
     const add = (c, type, pts) => {
@@ -516,44 +531,157 @@ async function applyAi(L){
     try{ smartCut = keepCut; }catch{}
     activeCatId = !keepCat || categories.some(c => c.id===keepCat) ? keepCat : "";
     if(typeof scaleHintCheck==="function") try{ scaleHintCheck(); }catch{}
-    stop(); go.disabled = false;
     refreshCatSelect(); refreshAll(); changed();
   }
-  closeAi();
-  say("✨ Added "+[nArea && nArea+" area"+(nArea>1?"s":"")+(nTraced ? " ("+nTraced+" traced on the plan)" : ""), nLine && nLine+" line"+(nLine>1?"s":""), nCount && nCount+" count"+(nCount>1?"s":"")].filter(Boolean).join(", ")+
-    (nFail ? " · "+nFail+" space"+(nFail>1?"s":"")+" couldn't be traced" : "")+" — check them; ⌘Z takes it all back", 9000);
+  return {area:nArea, traced:nTraced, line:nLine, count:nCount, fail:nFail};
 }
 
 // ======================= 💲 Estimate panel =======================
-let tab = "est";
+let tab = "";
 const panelOpen = () => !!($("estPanel") && $("estPanel").classList.contains("open"));
 function ensurePanel(){
   let p = $("estPanel"); if(p) return p;
   p = document.createElement("div"); p.id = "estPanel";
-  p.innerHTML = `<div class="eHead"><h2>💲 Estimate & proposal</h2><span class="eChip" id="eProj"></span><span class="sp"></span>
+  p.innerHTML = `<div class="eHead"><h2>💲 Bid: takeoff → estimate → proposal</h2><span class="eChip" id="eProj"></span><span class="sp"></span>
     <span class="eChip">Price <b id="eHdrPrice">$0.00</b></span><span class="eChip">Margin <b id="eHdrMargin">0%</b></span>
-    <button class="btn" id="eToAi" title="Read the sheet on screen with AI">✨ AI takeoff</button>
-    <button class="btn primary" id="eClose">✕ Back to takeoff</button></div>
+        <button class="btn primary" id="eClose">✕ Back to takeoff</button></div>
     <div class="eTabs" id="eTabs">
-      <button data-t="est">💲 Estimate</button><button data-t="prices">🏷️ Local prices</button><button data-t="permits">🏛️ Permits</button><button data-t="prop">📄 Proposal</button>
     </div><div class="eBody"><div class="eWrap" id="eMain"></div></div>`;
   document.body.appendChild(p);
   $("eClose").onclick = closePanel;
-  $("eToAi").onclick = () => { closePanel(); openAi(); };
   $("eTabs").onclick = e => { const b = e.target.closest("button[data-t]"); if(b){ tab = b.dataset.t; renderTab(); } };
   document.addEventListener("keydown", e => { if(e.key==="Escape" && panelOpen() && !document.querySelector(".eBack.open")) closePanel(); });
   return p;
 }
-function openPanel(t){ ensurePanel().classList.add("open"); if(t) tab = t; renderTab(); }
+function openPanel(t){ ensurePanel().classList.add("open"); tab = t || tab || (EST.lines.length ? "est" : "tk"); renderTab(); }
 function closePanel(){ const p = $("estPanel"); if(p) p.classList.remove("open"); }
 function renderTab(){
   if(!$("estPanel")) return;
+  $("eTabs").innerHTML = stepsHTML();
   document.querySelectorAll("#eTabs button").forEach(b => b.classList.toggle("on", b.dataset.t===tab));
   $("eProj").textContent = (typeof projectName!=="undefined" && projectName) || "Untitled project";
-  ({est:renderEst, prices:renderPrices, permits:renderPermits, prop:renderProp})[tab]();
+  ({tk:renderTk, est:renderEst, prices:renderPrices, permits:renderPermits, prop:renderProp})[tab]();
+  const nav = document.createElement("div"); nav.innerHTML = navHTML(); $("eMain").appendChild(nav.firstChild);
+  $("eMain").querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
+    if(b.dataset.go==="print"){ if($("ePrPrint")) $("ePrPrint").click(); return; }
+    tab = b.dataset.go; renderTab(); $("estPanel").querySelector(".eBody").scrollTop = 0;
+  });
   updHdr();
 }
 function updHdr(){ const t = totals(); if($("eHdrPrice")){ $("eHdrPrice").textContent = money(t.price); $("eHdrMargin").textContent = nfmt(t.margin, 1)+"%"; } }
+// ---- the five steps, in order; 3 and 4 can be skipped ----
+const STEPS = [["tk", "Takeoff"], ["est", "Estimate"], ["prices", "Local prices"], ["permits", "Permits"], ["prop", "Proposal"]];
+function stepDone(t){
+  if(t==="tk") return categories.length > 0 && measurements.length > 0;
+  if(t==="est") return EST.lines.length > 0 && totals().price > 0;
+  if(t==="prices") return (EST.prices.results||[]).length > 0;
+  if(t==="permits") return !!EST.permits;
+  if(t==="prop") return !!(EST.proposal.scope && company().name && EST.job.client.name);
+  return false;
+}
+function stepsHTML(){
+  return STEPS.map(([t, n], i) => '<button data-t="'+t+'"><span class="eNum'+(stepDone(t) ? " ok" : "")+'">'+(stepDone(t) ? "✓" : i+1)+'</span>'+n+(t==="prices" || t==="permits" ? ' <span class="eOpt">optional</span>' : "")+'</button>').join('<span class="eArrow">›</span>');
+}
+function navHTML(){
+  const i = STEPS.findIndex(s => s[0]===tab), prev = STEPS[i-1], next = STEPS[i+1];
+  return '<div class="eNav">'+(prev ? '<button class="btn" data-go="'+prev[0]+'">← '+prev[1]+'</button>' : '<span></span>')+
+    (next ? '<button class="btn primary" data-go="'+next[0]+'">'+(tab==="prices" || tab==="permits" ? "Next (or skip)" : "Next")+': '+next[1]+' →</button>' : '<button class="btn primary" data-go="print">🖨️ Print / Save the proposal as PDF</button>')+'</div>';
+}
+function renderTk(){
+  const tk = takeoffSummary(), plan = !!pdfDoc && mode==="pdf", has = tk.length > 0, ai = !!aiKey();
+  const lastTrade = lsGet(LS.trade, "landscape");
+  $("eMain").innerHTML = `
+  <div class="eCard eHero"><h3>✨ Do it all for me</h3>
+    <p class="eD">${plan ? "The AI reads the sheet on screen, measures what it finds, builds the estimate and writes the proposal. Then you check the numbers, put in the customer, and send it." : "Open your plan first (back to the takeoff, 📂 Open or Add PDF plans), then come back here."}</p>
+    <div class="eRow"><select id="eAutoTrade">${Object.keys(TRADE_NAMES).map(k => '<option value="'+k+'"'+(k===lastTrade ? " selected" : "")+'>'+esc(TRADE_NAMES[k])+'</option>').join("")}</select>
+      ${has ? '<label class="eRow" style="gap:4px; font-size:12px"><input type="checkbox" id="eAutoRead"> Read the sheet again (you already have a takeoff)</label>' : ""}
+      <button class="btn primary big" id="eAutoGo" ${plan || has ? "" : "disabled"}>✨ Do it all</button></div>
+    ${ai ? "" : '<p class="eD" style="margin-top:8px">First time? The AI needs to be connected once — you\'ll be shown how (2 minutes).</p>'}
+    <div id="eAutoSteps"></div><div class="eErr" id="eErr" hidden></div></div>
+  <div class="eCard"><h3>Step 1 · Takeoff</h3>
+    ${has ? '<p class="eD">What\'s measured now (it updates as you measure):</p><table class="eTable"><tbody>'+tk.map(c => '<tr><td><b>'+esc(c.name)+'</b></td><td>'+esc(c.qty)+'</td></tr>').join("")+'</tbody></table>'
+      : '<p class="eD">Nothing measured yet.</p>'}
+    <div class="eRow" style="margin-top:10px"><button class="btn" id="eTkAi" ${plan ? "" : "disabled"}>✨ Read this sheet with AI</button><button class="btn" id="eTkHand">📐 Measure by hand</button></div></div>`;
+  $("eTkAi").onclick = () => { closePanel(); openAi(); };
+  $("eTkHand").onclick = closePanel;
+  $("eAutoGo").onclick = autoBid;
+}
+const TRADE_NAMES = {landscape:"Landscaping & hardscape", site:"Site work & paving", building:"General construction (building)", roofing:"Roofing & exterior", all:"Everything on the sheet"};
+// ✨ Do it all: read the sheet → add everything → draft the estimate → write the proposal → show it
+async function autoBid(){
+  const err = $("eErr"); err.hidden = true;
+  if(!aiKey()){ showKeySetup(autoBid); return; }
+  const trade = $("eAutoTrade").value; lsSet(LS.trade, trade);
+  const readIt = !!pdfDoc && mode==="pdf" && (!categories.length || ($("eAutoRead") && $("eAutoRead").checked));
+  const list = [readIt && ["read", "Reading the sheet and measuring"], ["est", EST.lines.length ? "Keeping your estimate lines" : "Building the estimate"], ["prop", "Writing the proposal"]].filter(Boolean);
+  const box = $("eAutoSteps"), state = {};
+  const draw = (cur, t0) => { box.innerHTML = '<div class="eList" style="margin-top:10px">'+list.map(([k, n]) => '<div class="eStep">'+(state[k]==="ok" ? "✅" : state[k]==="x" ? "⚠️" : k===cur ? '<span class="eSpin"></span>' : "⏳")+' '+esc(n)+(state[k+"msg"] ? ' <span class="eSrc">— '+esc(state[k+"msg"])+'</span>' : "")+(k===cur ? ' <span class="eSrc">'+Math.round((Date.now()-t0)/1000)+' s</span>' : "")+'</div>').join("")+'</div>'; };
+  $("eAutoGo").disabled = true;
+  try{
+    for(const [k] of list){
+      const t0 = Date.now(); const iv = setInterval(() => draw(k, t0), 1000); draw(k, t0);
+      try{
+        if(k==="read"){
+          const L = await readSheet(trade, "", "std");
+          const n = await addAiItems(L, L.data.items || [], true);
+          if(!n) throw new Error("Couldn't add to the sheet");
+          state.readmsg = addedText(n).replace("✨ ", "");
+        } else if(k==="est"){
+          if(!EST.lines.length){ const d = await draftEstimateCore(); state.estmsg = d.n+" lines, "+money(totals().price); }
+        } else if(k==="prop"){
+          await scopeCore(); state.propmsg = "scope, exclusions and terms";
+        }
+        state[k] = "ok"; changed();
+      }catch(e){ state[k] = "x"; state[k+"msg"] = friendlyError(e); clearInterval(iv); draw(null, 0); throw e; }
+      clearInterval(iv); draw(null, 0);
+    }
+    say("✨ Done — check the estimate, add the customer, then print or email the proposal", 8000);
+    tab = "prop"; renderTab();
+  }catch(e){ err.textContent = friendlyError(e)+" — you can carry on from the step that stopped."; err.hidden = false; if($("eAutoGo")) $("eAutoGo").disabled = false; }
+}
+// ---- connect the AI once: a short guide, the key, and a check that it works ----
+function showKeySetup(then){
+  let b = $("keyBack");
+  if(!b){
+    b = document.createElement("div"); b.className = "eBack"; b.id = "keyBack";
+    b.innerHTML = `<div class="eModal" style="width:520px" role="dialog" aria-label="Connect the AI">
+      <h3>🔌 Connect the AI — one time, about 2 minutes</h3>
+      <ol class="eSteps">
+        <li><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer" class="btn" style="display:inline-block;text-decoration:none">Open Anthropic Console ↗</a> and sign in (or create a free account).</li>
+        <li>Add a payment method under <b>Billing</b> (you pay per use — a sheet costs about 5–25¢).</li>
+        <li>Press <b>Create Key</b>, copy it, and paste it here:</li></ol>
+      <input id="keyIn" type="password" autocomplete="off" placeholder="sk-ant-…" style="width:100%; font-family:var(--mono)">
+      <div class="frow2" style="margin-top:10px"><label>AI model</label><select id="keyModel"><option value="claude-opus-5-6">Claude Opus 5.6 — best results</option><option value="claude-sonnet-5-6">Claude Sonnet 5.6 — about half the cost</option></select></div>
+      <p class="eD">The key is kept in this browser only — not in your projects or the cloud.</p>
+      <div class="eErr" id="keyErr" hidden></div>
+      <div class="actions"><button class="btn" id="keyDel">Disconnect</button><button class="btn" id="keyNo">Cancel</button><button class="btn primary" id="keyGo">Check & connect</button></div></div>`;
+    document.body.appendChild(b);
+    b.addEventListener("mousedown", e => { if(e.target===b) b.classList.remove("open"); });
+    $("keyNo").onclick = () => b.classList.remove("open");
+    $("keyDel").onclick = () => { lsSet(LS.key, ""); b.classList.remove("open"); say("AI disconnected from this browser"); syncAiStatus(); };
+    $("keyGo").onclick = async () => {
+      const k = $("keyIn").value.trim(), er = $("keyErr"); er.hidden = true;
+      if(!/^sk-ant-/.test(k)){ er.textContent = "That doesn't look like an Anthropic key — it starts with sk-ant-"; er.hidden = false; return; }
+      const go = $("keyGo"); go.disabled = true; go.textContent = "Checking…";
+      try{
+        const Anthropic = await loadSDK();
+        await new Anthropic({apiKey:k, dangerouslyAllowBrowser:true, maxRetries:1}).models.retrieve($("keyModel").value);
+        lsSet(LS.key, k); lsSet(LS.model, $("keyModel").value);
+        b.classList.remove("open"); say("✅ AI connected", 4000); syncAiStatus();
+        const f = b._then; b._then = null; if(typeof f==="function") f();
+      }catch(e){ er.textContent = friendlyError(e); er.hidden = false; }
+      finally{ go.disabled = false; go.textContent = "Check & connect"; }
+    };
+  }
+  b._then = then || null;
+  $("keyIn").value = aiKey(); $("keyModel").value = aiModel(); $("keyErr").hidden = true; $("keyDel").style.display = aiKey() ? "" : "none";
+  b.classList.add("open"); setTimeout(() => $("keyIn").focus(), 50);
+}
+function syncAiStatus(){
+  const s = $("aiStatus"); if(!s) return;
+  s.innerHTML = aiKey() ? '✅ AI connected ('+esc(aiModel()==="claude-sonnet-5-6" ? "Sonnet 5.6" : "Opus 5.6")+') · <a href="#" id="aiChange">change</a>' : '🔌 <a href="#" id="aiChange"><b>Connect the AI</b></a> (one time, 2 minutes)';
+  $("aiChange").onclick = e => { e.preventDefault(); showKeySetup(); };
+}
 function jobCard(extra){
   const j = EST.job;
   return `<div class="eCard"><h3>📍 Job location</h3><div class="eGrid">
@@ -575,59 +703,66 @@ function measOptions(cat, sel){
   return Object.entries(MEAS).map(([k, v]) => '<option value="'+k+'"'+(k===sel ? " selected" : "")+'>'+esc(v[1])+'</option>').join("");
 }
 function renderEst(){
-  const R = EST.rates, book = lsGet(LS.book, []) || [];
+  const R = EST.rates, book = lsGet(LS.book, []) || [], simple = lsGet(LS.simple, true) !== false;
   const groups = [], byG = new Map();
   for(const l of EST.lines){ const g = l.group || "General"; if(!byG.has(g)){ byG.set(g, []); groups.push(g); } byG.get(g).push(l); }
+  const cols = simple ? 7 : 12;
   let rows = "";
   for(const g of groups){
-    rows += '<tr class="grp"><td colspan="12">'+esc(g)+'</td></tr>';
+    rows += '<tr class="grp"><td colspan="'+cols+'">'+esc(g)+'</td></tr>';
     for(const l of byG.get(g)){
-      const c = lineCost(l), linked = !!(l.cat && catOf(l.cat));
-      rows += `<tr data-id="${esc(l.id)}">
-        <td><input data-f="desc" value="${esc(l.desc)}" list="eBookList" placeholder="Description">${l.src ? '<div class="eSrc" title="'+esc(l.src)+'">'+esc(l.src.slice(0, 90))+'</div>' : ""}</td>
-        <td><input data-f="group" value="${esc(l.group)}" style="width:110px"></td>
-        <td><select data-f="cat">${catOptions(linked ? l.cat : "")}</select>${linked ? '<select data-f="meas">'+measOptions(l.cat, l.meas)+'</select>' : ""}</td>
-        <td class="n">${linked ? '<span title="from the takeoff × factor">'+nfmt(c.q, 2)+'</span><br><input class="num" data-f="factor" value="'+esc(l.factor)+'" title="Factor (e.g. 1.0)">' : '<input class="qty" data-f="qty" value="'+esc(l.qty)+'">'}</td>
-        <td><input data-f="unit" value="${esc(lineUnit(l))}" style="width:52px"></td>
-        <td><input class="num" data-f="waste" value="${esc(l.waste)}"></td>
-        <td><input class="num" data-f="mat" value="${esc(l.mat)}"></td>
-        <td><input class="num" data-f="hrs" value="${esc(l.hrs)}"></td>
-        <td><input class="num" data-f="equip" value="${esc(l.equip)}"></td>
-        <td><input class="num" data-f="sub" value="${esc(l.sub)}"></td>
-        <td class="n" data-cost>${money(c.total)}</td>
-        <td style="white-space:nowrap"><button class="x" data-act="book" title="Save to my price book">★</button><button class="x" data-act="del" title="Delete line">✕</button></td></tr>`;
+      const c = lineCost(l), linked = !!(l.cat && catOf(l.cat)), cat = linked ? catOf(l.cat) : null;
+      const src = l.src ? '<div class="eSrc" title="'+esc(l.src)+'">'+esc(l.src.slice(0, 90))+'</div>' : "";
+      const qty = simple
+        ? (linked ? '<b>'+nfmt(c.q, 2)+'</b><div class="eSrc">from '+esc(cat.name)+'</div>' : '<input class="qty" data-f="qty" value="'+esc(l.qty)+'">')
+        : (linked ? '<span title="from the takeoff × factor">'+nfmt(c.q, 2)+'</span><br><input class="num" data-f="factor" value="'+esc(l.factor)+'" title="Factor (e.g. 1.0)">' : '<input class="qty" data-f="qty" value="'+esc(l.qty)+'">');
+      rows += '<tr data-id="'+esc(l.id)+'"><td><input data-f="desc" value="'+esc(l.desc)+'" list="eBookList" placeholder="What is it? e.g. Install sod">'+src+'</td>'+
+        (simple ? "" : '<td><input data-f="group" value="'+esc(l.group)+'" style="width:110px"></td><td><select data-f="cat">'+catOptions(linked ? l.cat : "")+'</select>'+(linked ? '<select data-f="meas">'+measOptions(l.cat, l.meas)+'</select>' : "")+'</td>')+
+        '<td class="n">'+qty+'</td><td><input data-f="unit" value="'+esc(lineUnit(l))+'" style="width:52px"></td>'+
+        (simple ? "" : '<td><input class="num" data-f="waste" value="'+esc(l.waste)+'"></td>')+
+        '<td><input class="num" data-f="mat" value="'+esc(l.mat)+'"></td><td><input class="num" data-f="hrs" value="'+esc(l.hrs)+'"></td>'+
+        (simple ? "" : '<td><input class="num" data-f="equip" value="'+esc(l.equip)+'"></td><td><input class="num" data-f="sub" value="'+esc(l.sub)+'"></td>')+
+        '<td class="n" data-cost>'+money(c.total)+'</td><td style="white-space:nowrap"><button class="x" data-act="book" title="Remember this price for next time">★</button><button class="x" data-act="del" title="Delete line">✕</button></td></tr>';
     }
   }
   const t = totals();
+  const head = simple
+    ? '<th>Item</th><th class="n">Quantity</th><th>Unit</th><th class="n" title="Material cost for one unit">Material $ each</th><th class="n" title="Labor hours for one unit">Labor hours each</th><th class="n">Cost</th><th></th>'
+    : '<th>Item</th><th>Section</th><th>Quantity from</th><th class="n">Qty</th><th>Unit</th><th class="n">Waste %</th><th class="n">Material $/u</th><th class="n">Labor h/u</th><th class="n">Equip $/u</th><th class="n">Sub $/u</th><th class="n">Cost</th><th></th>';
+  const margin = R.markup > 0 ? R.markup/(100+R.markup)*100 : 0;
   $("eMain").innerHTML = `
   <div class="eCard"><div class="eRow" style="justify-content:space-between">
-    <div><h3 style="margin:0">💲 Estimate</h3><p class="eD" style="margin:4px 0 0">Each line takes its quantity from a takeoff category (it follows your measurements) or a number you type. Costs are per unit: material $, labor hours, equipment $ and subcontract $.</p></div>
-    <div class="eRow"><button class="btn" id="eAdd">＋ Line</button><button class="btn" id="eFromTk" title="One line for each category of the takeoff">⤓ Lines from takeoff</button>
-      <button class="btn primary" id="eAiDraft">✨ AI draft</button></div></div>
+    <div><h3 style="margin:0">Step 2 · 💲 Estimate</h3><p class="eD" style="margin:4px 0 0">${simple ? "Put in what one unit costs you in material and how many labor hours it takes. Quantities come from your takeoff by themselves." : "Each line takes its quantity from a takeoff category (it follows your measurements) or a number you type. Costs are per unit: material $, labor hours, equipment $ and subcontract $."}</p></div>
+    <div class="eRow"><button class="btn primary" id="eAiDraft">✨ Fill it in with AI</button><button class="btn" id="eFromTk" title="One line for each category of the takeoff">⤓ Lines from takeoff</button><button class="btn" id="eAdd">＋ Line</button>
+      <label class="eRow" style="gap:4px; font-size:12px; color:var(--dim)"><input type="checkbox" id="eMore" ${simple ? "" : "checked"}> More columns</label></div></div>
     <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div>
-    ${EST.lines.length ? `<div class="eTableWrap" style="margin-top:10px"><table class="eTable"><thead><tr>
-      <th>Item</th><th>Section</th><th>Quantity from</th><th class="n">Qty</th><th>Unit</th><th class="n">Waste %</th><th class="n">Material $/u</th><th class="n">Labor h/u</th><th class="n">Equip $/u</th><th class="n">Sub $/u</th><th class="n">Cost</th><th></th>
-      </tr></thead><tbody id="eRows">${rows}</tbody></table></div>` :
-      '<div class="eNote" style="margin-top:10px">No lines yet. Start with <b>⤓ Lines from takeoff</b> (one line per category) or let <b>✨ AI draft</b> build the estimate from your takeoff — then put in your prices, or find local ones on the 🏷️ tab.</div>'}
+    ${EST.lines.length ? `<div class="eTableWrap" style="margin-top:10px"><table class="eTable"><thead><tr>${head}</tr></thead><tbody id="eRows">${rows}</tbody></table></div>` :
+      '<div class="eNote" style="margin-top:10px">No lines yet. Press <b>✨ Fill it in with AI</b> and the AI builds the estimate from your takeoff (you can change every number), or <b>⤓ Lines from takeoff</b> to type your own prices.</div>'}
     <datalist id="eBookList">${book.map(b => '<option value="'+esc(b.desc)+'">').join("")}</datalist>
   </div>
   <div class="eRow" style="align-items:flex-start; gap:12px">
-    <div class="eCard" style="flex:1; min-width:280px"><h3>Rates</h3><div class="eGrid">
-      <label>Labor rate $/hr (burdened)<input data-r="labor" value="${esc(R.labor)}"></label>
+    <div class="eCard" style="flex:1; min-width:280px"><h3>Your numbers</h3><div class="eGrid">
+      <label>Labor rate $ per hour<input data-r="labor" value="${esc(R.labor)}"></label>
+      <label>Profit margin %<input id="eMargin" value="${esc(r2(margin))}" title="The share of the price that's profit"></label>
+      <label>Overhead %<input data-r="overhead" value="${esc(R.overhead)}" title="Insurance, trucks, office, your own time"></label>
+      <label>Sales tax % on materials<input data-r="tax" value="${esc(R.tax)}"></label>
+      ${simple ? "" : `<label>Markup on cost %<input data-r="markup" value="${esc(R.markup)}"></label>
+      <label>Contingency %<input data-r="contingency" value="${esc(R.contingency)}"></label>
       <label>Crew size<input data-r="crew" value="${esc(R.crew)}"></label>
       <label>Hours per day<input data-r="hrsDay" value="${esc(R.hrsDay)}"></label>
-      <label>Sales tax %<input data-r="tax" value="${esc(R.tax)}"></label>
-      <label style="flex-direction:row; align-items:center; gap:6px"><input type="checkbox" data-r="taxOn" ${R.taxOn ? "checked" : ""}> Tax on materials</label>
-      <label>Contingency %<input data-r="contingency" value="${esc(R.contingency)}"></label>
-      <label>Overhead %<input data-r="overhead" value="${esc(R.overhead)}"></label>
-      <label>Markup (profit) %<input data-r="markup" value="${esc(R.markup)}"></label></div>
-      <p class="eD" style="margin-top:8px">Markup is on cost; the margin is the share of the price that is profit. Overhead covers insurance, trucks, office and your own time.</p>
-      <div class="eRow"><span class="eD" style="margin:0">Want a margin of</span><input id="eWantM" style="width:60px" placeholder="%"><button class="btn" id="eSetM">Set markup</button></div></div>
-    <div class="eCard" style="flex:1; min-width:300px"><h3>Totals</h3><div class="eTot" id="eTot">${totHTML(t)}</div></div>
+      <label style="flex-direction:row; align-items:center; gap:6px"><input type="checkbox" data-r="taxOn" ${R.taxOn ? "checked" : ""}> Charge tax on materials</label>`}</div>
+      <p class="eD" style="margin-top:8px">Your numbers are remembered for your next estimate.</p></div>
+    <div class="eCard" style="flex:1; min-width:300px"><h3>Totals</h3><div class="eTot" id="eTot">${totHTML(t, simple)}</div></div>
   </div>`;
   wireEst();
 }
-function totHTML(t){
+function totHTML(t, simple){
+  if(simple==null) simple = lsGet(LS.simple, true) !== false;
+  if(simple) return `<div>Your cost (materials, tax, labor, overhead)</div><div>${money(t.cost)}</div>
+    <div>Labor</div><div>${nfmt(t.hrs, 1)} hours · ${nfmt(t.days, 1)} days for ${esc(EST.rates.crew)}</div>
+    <div class="good">Profit</div><div class="good">${money(t.profit)}</div>
+    <div class="big">Price to the customer</div><div class="big">${money(t.price)}</div>
+    <div>Margin</div><div class="good">${nfmt(t.margin, 1)}%</div>`;
   return `<div>Materials</div><div>${money(t.mat)}</div><div>Sales tax</div><div>${money(t.tax)}</div>
     <div>Labor (${nfmt(t.hrs, 1)} h · ${nfmt(t.days, 1)} crew-days)</div><div>${money(t.lab)}</div>
     <div>Equipment</div><div>${money(t.eq)}</div><div>Subcontractors</div><div>${money(t.sub)}</div>
@@ -641,12 +776,13 @@ function totHTML(t){
 function lineById(id){ return EST.lines.find(l => l.id===id); }
 function wireEst(){
   const root = $("eMain");
-  $("eAdd").onclick = () => { EST.lines.push({id:uid(), group:"General", desc:"", cat:"", meas:"", factor:1, qty:0, unit:"EA", waste:0, mat:0, hrs:0, equip:0, sub:0, note:"", src:"", tax:true}); changed(); renderEst(); };
+  $("eAdd").onclick = () => { EST.lines.push({id:uid(), group:"General", desc:"", cat:"", meas:"", factor:1, qty:0, unit:"EA", waste:0, mat:0, hrs:0, equip:0, sub:0, note:"", src:"", tax:true}); changed(); renderTab(); };
   $("eFromTk").onclick = linesFromTakeoff;
   $("eAiDraft").onclick = aiDraftEstimate;
-  $("eSetM").onclick = () => { const m = num($("eWantM").value); if(m > 0 && m < 95){ EST.rates.markup = r2(m/(100-m)*100); changed(); renderEst(); updHdr(); } };
+  $("eMore").onchange = e => { lsSet(LS.simple, !e.target.checked); renderTab(); };
+  $("eMargin").oninput = () => { const m = num($("eMargin").value); if(m >= 0 && m < 95){ EST.rates.markup = r2(m/(100-m)*100); saveRates(); changed(); $("eTot").innerHTML = totHTML(totals()); updHdr(); } };
   root.querySelectorAll("[data-r]").forEach(i => {
-    const set = () => { EST.rates[i.dataset.r] = i.type==="checkbox" ? i.checked : num(i.value); changed(); $("eTot").innerHTML = totHTML(totals()); updHdr(); };
+    const set = () => { EST.rates[i.dataset.r] = i.type==="checkbox" ? i.checked : num(i.value); saveRates(); changed(); $("eTot").innerHTML = totHTML(totals()); updHdr(); };
     i.oninput = set; i.onchange = set;
   });
   const body = $("eRows"); if(!body) return;
@@ -662,18 +798,18 @@ function wireEst(){
     const i = e.target.closest("[data-f]"), tr = e.target.closest("tr[data-id]"); if(!i || !tr) return;
     const l = lineById(tr.dataset.id); if(!l) return;
     const f = i.dataset.f;
-    if(f==="cat"){ l.cat = i.value; l.meas = l.cat ? bestMeas(l.cat) : ""; if(l.cat) l.unit = MEAS[l.meas][0]; l.factor = 1; changed(); renderEst(); return; }
-    if(f==="meas"){ l.meas = i.value; l.unit = MEAS[l.meas][0]; changed(); renderEst(); return; }
+    if(f==="cat"){ l.cat = i.value; l.meas = l.cat ? bestMeas(l.cat) : ""; if(l.cat) l.unit = MEAS[l.meas][0]; l.factor = 1; changed(); renderTab(); return; }
+    if(f==="meas"){ l.meas = i.value; l.unit = MEAS[l.meas][0]; changed(); renderTab(); return; }
     if(f==="desc"){   // a description from the price book fills in its prices (when they're still empty)
       const b = (lsGet(LS.book, []) || []).find(x => x.desc===l.desc);
-      if(b && !l.mat && !l.hrs && !l.equip && !l.sub){ Object.assign(l, {mat:b.mat, hrs:b.hrs, equip:b.equip, sub:b.sub, unit:l.cat ? l.unit : (b.unit || l.unit)}); changed(); renderEst(); return; }
+      if(b && !l.mat && !l.hrs && !l.equip && !l.sub){ Object.assign(l, {mat:b.mat, hrs:b.hrs, equip:b.equip, sub:b.sub, unit:l.cat ? l.unit : (b.unit || l.unit)}); changed(); renderTab(); return; }
     }
-    if(f==="group"){ changed(); renderEst(); }
+    if(f==="group"){ changed(); renderTab(); }
   });
   body.addEventListener("click", e => {
     const b = e.target.closest("[data-act]"), tr = e.target.closest("tr[data-id]"); if(!b || !tr) return;
     const l = lineById(tr.dataset.id); if(!l) return;
-    if(b.dataset.act==="del"){ EST.lines = EST.lines.filter(x => x!==l); changed(); renderEst(); updHdr(); }
+    if(b.dataset.act==="del"){ EST.lines = EST.lines.filter(x => x!==l); changed(); renderTab(); updHdr(); }
     if(b.dataset.act==="book"){
       if(!l.desc){ say("Give the line a description first"); return; }
       const book = (lsGet(LS.book, []) || []).filter(x => x.desc!==l.desc);
@@ -693,15 +829,23 @@ function linesFromTakeoff(){
     n++;
   }
   if(!n){ say(categories.length ? "Every category already has a line" : "Measure something first — each category becomes a line"); return; }
-  changed(); renderEst(); updHdr(); say("⤓ "+n+" line"+(n>1?"s":"")+" from the takeoff — now add your prices");
+  changed(); renderTab(); updHdr(); say("⤓ "+n+" line"+(n>1?"s":"")+" from the takeoff — now add your prices");
 }
 async function aiDraftEstimate(){
   const err = $("eErr"); err.hidden = true;
-  const tk = takeoffSummary();
-  if(!tk.length){ err.textContent = "Measure something first (or use ✨ AI takeoff) — the AI drafts the estimate from your categories."; err.hidden = false; return; }
-  if(!aiKey()){ err.textContent = "Add your Anthropic API key in ✨ AI takeoff → AI settings."; err.hidden = false; return; }
+  if(!takeoffSummary().length){ err.textContent = "Measure something first (or use ✨ AI takeoff) — the AI drafts the estimate from your categories."; err.hidden = false; return; }
+  if(!aiKey()){ showKeySetup(); return; }
   const stop = busy($("eBusy"), "Drafting the estimate from your takeoff");
   try{
+    const d = await draftEstimateCore();
+    changed(); renderTab(); updHdr();
+    if(Array.isArray(d.notes) && d.notes.length){ const e2 = $("eErr"); e2.style.color = "var(--dim)"; e2.textContent = "AI notes: "+d.notes.join(" · "); e2.hidden = false; }
+    say("✨ "+d.n+" estimate lines drafted — check every price, or find local prices in step 3", 7000);
+  }catch(e){ err.textContent = friendlyError(e); err.hidden = false; }
+  finally{ stop(); }
+}
+async function draftEstimateCore(){
+  const tk = takeoffSummary();
     const J = EST.job, where = [J.city, J.state, J.zip].filter(Boolean).join(", ") || "unknown (assume US national averages)";
     const book = (lsGet(LS.book, []) || []).slice(-80);
     const schema = S.obj({lines:S.arr(S.obj({group:S.str, desc:S.str, category_id:S.str, measure:S.en("sf", "sy", "acre", "lf", "perim", "ea", "cy", "manual"), factor:S.num,
@@ -722,13 +866,8 @@ async function aiDraftEstimate(){
         note:String(x.note||"").slice(0, 1000), src:"✨ AI estimate — check: "+String(x.note||"").slice(0, 400), tax:true});
       n++;
     }
-    changed(); renderEst(); updHdr();
-    if(Array.isArray(d.notes) && d.notes.length){ const e2 = $("eErr"); e2.style.color = "var(--dim)"; e2.textContent = "AI notes: "+d.notes.join(" · "); e2.hidden = false; }
-    say("✨ "+n+" estimate lines drafted — check every price, or find local prices on the 🏷️ tab", 7000);
-  }catch(e){ err.textContent = friendlyError(e); err.hidden = false; }
-  finally{ stop(); }
+    d.n = n; return d;
 }
-
 // ======================= 🏷️ local prices (web search) =======================
 const RETAILERS = ["Home Depot", "Lowe's", "Menards", "Ace Hardware", "Tractor Supply", "Walmart", "SiteOne Landscape Supply", "Local supply yards & nurseries"];
 function renderPrices(){
@@ -771,7 +910,7 @@ async function findPrices(){
   const err = $("eErr"); err.hidden = true;
   const J = EST.job;
   if(!J.zip && !J.city){ err.textContent = "Type the job's zip code (or city) first."; err.hidden = false; return; }
-  if(!aiKey()){ err.textContent = "Add your Anthropic API key in ✨ AI takeoff → AI settings."; err.hidden = false; return; }
+  if(!aiKey()){ showKeySetup(); return; }
   const ids = $("ePrLines") ? [...$("ePrLines").selectedOptions].map(o => o.value) : [];
   const lines = EST.lines.filter(l => ids.includes(l.id)).slice(0, 20);
   if(!lines.length){ err.textContent = "Pick the lines to price."; err.hidden = false; return; }
@@ -789,7 +928,7 @@ async function findPrices(){
     EST.prices.results = [...EST.prices.results.filter(p => !ok.has(p.line_id)), ...got];
     EST.prices.sources = r.sources.slice(0, 60).map(s => ({url:safeUrl(s.url), title:String(s.title||"").slice(0, 200)})).filter(s => s.url);
     EST.prices.at = today();
-    changed(); renderPrices();
+    changed(); renderTab();
     if(Array.isArray(d.notes) && d.notes.filter(Boolean).length){ const e2 = $("eErr"); e2.style.color = "var(--dim)"; e2.textContent = d.notes.filter(Boolean).join(" · "); e2.hidden = false; }
     say("🏷️ "+got.length+" prices found — press Use to put one in the estimate", 6000);
   }catch(e){ err.textContent = friendlyError(e); err.hidden = false; if($("ePrGo")) $("ePrGo").disabled = false; }
@@ -840,7 +979,7 @@ async function findPermits(){
   const err = $("eErr"); err.hidden = true;
   const J = EST.job;
   if(!(J.city || J.zip)){ err.textContent = "Type the job's city and state (or zip code) first."; err.hidden = false; return; }
-  if(!aiKey()){ err.textContent = "Add your Anthropic API key in ✨ AI takeoff → AI settings."; err.hidden = false; return; }
+  if(!aiKey()){ showKeySetup(); return; }
   const work = $("ePmWork").value.trim().slice(0, 4000);
   const stop = busy($("eBusy"), "Searching "+([J.city, J.state].filter(Boolean).join(", ") || J.zip)+" building department sites — about 1–3 minutes");
   $("ePmGo").disabled = true;
@@ -852,7 +991,7 @@ async function findPermits(){
     const d = parseJSON(r.text);
     d.at = today(); d.sources = r.sources;
     EST.permits = cleanPermits(d);
-    changed(); renderPermits();
+    changed(); renderTab();
     say("🏛️ Permits found for "+(EST.permits.jurisdiction || "the job"), 5000);
   }catch(e){ err.textContent = friendlyError(e); err.hidden = false; if($("ePmGo")) $("ePmGo").disabled = false; }
   finally{ stop(); }
@@ -867,7 +1006,8 @@ function renderProp(){
   if(!P.terms) P.terms = "Work will be completed in a workmanlike manner according to standard practices. Any change to the scope above will be agreed in writing before the work is done and may change the price. Owner to provide access to the work area, water and electricity. Not responsible for damage to unmarked underground utilities, sprinkler lines or invisible fences.";
   const f = (k, label, ph) => '<label class="eF">'+label+'<input data-p="'+k+'" value="'+esc(P[k])+'" placeholder="'+esc(ph||"")+'"></label>';
   const ta = (k, label, rows, ph) => '<label class="eF">'+label+'<textarea data-p="'+k+'" rows="'+rows+'" placeholder="'+esc(ph||"")+'">'+esc(P[k])+'</textarea></label>';
-  $("eMain").innerHTML = `<div class="ePropWrap"><div>
+  const miss = [!C.name && "your company name", !cl.name && "the customer's name", !EST.job.address && "the job address", !P.scope && "the scope of work (✨ Write scope with AI)"].filter(Boolean);
+  $("eMain").innerHTML = (miss.length ? '<div class="eNote" style="margin-top:0"><b>Step 5 · To finish the proposal, add:</b> '+esc(miss.join(", "))+'</div>' : '<div class="eNote" style="margin-top:0">✅ <b>Step 5 · Ready to send.</b> Print / Save as PDF, then email it to your customer.</div>')+`<div class="ePropWrap"><div>
     <div class="eCard"><h3>🏢 Your company <span class="eSrc">(kept in this browser, used on every proposal)</span></h3><div class="eGrid" style="grid-template-columns:1fr 1fr">
       ${["name:Company name", "license:License #", "phone:Phone", "email:Email", "address:Address", "web:Website"].map(s => { const [k, l] = s.split(":"); return '<label class="eF">'+l+'<input data-c="'+k+'" value="'+esc(C[k])+'"></label>'; }).join("")}
       <label class="eF">Logo<input type="file" id="eLogo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label>
@@ -1009,11 +1149,16 @@ function mailProposal(){
 async function aiScope(){
   const err = $("eErr"); err.hidden = true;
   if(!EST.lines.length && !categories.length){ err.textContent = "Build the estimate first — the scope is written from it."; err.hidden = false; return; }
-  if(!aiKey()){ err.textContent = "Add your Anthropic API key in ✨ AI takeoff → AI settings."; err.hidden = false; return; }
+  if(!aiKey()){ showKeySetup(); return; }
   const P = EST.proposal;
   if((P.scope || P.intro) && !confirmReplace()) return;
   const stop = busy($("eBusy"), "Writing the scope of work");
-  try{
+  try{ await scopeCore(); changed(); renderTab(); say("✨ Scope written — read it through and edit anything"); }
+  catch(e){ err.textContent = friendlyError(e); err.hidden = false; }
+  finally{ stop(); }
+}
+async function scopeCore(){
+  const P = EST.proposal;
     const items = EST.lines.length ? EST.lines.map(l => "["+(l.group||"General")+"] "+l.desc+" — "+nfmt(lineQty(l), 2)+" "+lineUnit(l)+(l.note ? " ("+l.note.slice(0, 160)+")" : ""))
       : takeoffSummary().map(c => "["+c.name+"] "+c.qty+(c.notes ? " ("+c.notes+")" : ""));
     const schema = S.obj({intro:S.str, scope:S.arr(S.obj({title:S.str, bullets:S.arr(S.str)})), exclusions:S.arr(S.str), schedule:S.str, warranty:S.str});
@@ -1024,9 +1169,6 @@ async function aiScope(){
     const d = parseJSON(r.text);
     P.intro = String(d.intro||""); P.scope = (d.scope||[]).map(s => "## "+s.title+"\n"+(s.bullets||[]).map(b => "- "+b).join("\n")).join("\n\n");
     P.exclusions = (d.exclusions||[]).join("\n"); if(d.schedule) P.schedule = String(d.schedule); if(d.warranty) P.warranty = String(d.warranty);
-    changed(); renderProp(); say("✨ Scope written — read it through and edit anything");
-  }catch(e){ err.textContent = friendlyError(e); err.hidden = false; }
-  finally{ stop(); }
 }
 function confirmReplace(){ return window.confirm("Replace the introduction, scope, exclusions, schedule and warranty you've written with the AI's version?"); }
 
