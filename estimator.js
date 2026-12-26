@@ -18,7 +18,7 @@
 // All numbers in the estimate are worked out here — never by the AI.
 (function(){
 "use strict";
-const VER = "3.13.1";
+const VER = "3.14.0";
 const LS = {rates:"pt.est.rates", trade:"pt.ai.trade", simple:"pt.est.simple", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob"};
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -539,7 +539,6 @@ function closePanel(){ const p = $("estPanel"); if(p) p.classList.remove("open")
 function renderTab(){
   if(!$("estPanel")) return;
   $("eTabs").innerHTML = stepsHTML();
-  document.querySelectorAll("#eTabs button").forEach(b => b.classList.toggle("on", b.dataset.t===tab));
   $("eProj").textContent = (typeof projectName!=="undefined" && projectName) || "Untitled project";
   ({tk:renderTk, est:renderEst, prices:renderPrices, permits:renderPermits, prop:renderProp})[tab]();
   const nav = document.createElement("div"); nav.innerHTML = navHTML(); $("eMain").appendChild(nav.firstChild);
@@ -551,7 +550,7 @@ function renderTab(){
 }
 function updHdr(){ const t = totals(); if($("eHdrPrice")){ $("eHdrPrice").textContent = money(t.price); $("eHdrMargin").textContent = nfmt(t.margin, 1)+"%"; } }
 // ---- the five steps, in order; 3 and 4 can be skipped ----
-const STEPS = [["tk", "Takeoff"], ["est", "Estimate"], ["prices", "Local prices"], ["permits", "Permits"], ["prop", "Proposal"]];
+const STEPS = [["tk", "Measure"], ["est", "Price it"], ["prop", "Proposal"]];   // store prices and permits open from step 2
 function stepDone(t){
   if(t==="tk") return categories.length > 0 && measurements.length > 0;
   if(t==="est") return EST.lines.length > 0 && totals().price > 0;
@@ -561,9 +560,11 @@ function stepDone(t){
   return false;
 }
 function stepsHTML(){
-  return STEPS.map(([t, n], i) => '<button data-t="'+t+'"><span class="eNum'+(stepDone(t) ? " ok" : "")+'">'+(stepDone(t) ? "✓" : i+1)+'</span>'+n+(t==="prices" || t==="permits" ? ' <span class="eOpt">optional</span>' : "")+'</button>').join('<span class="eArrow">›</span>');
+  const cur = tab==="prices" || tab==="permits" ? "est" : tab;
+  return STEPS.map(([t, n], i) => '<button data-t="'+t+'"'+(t===cur ? ' class="on"' : "")+'><span class="eNum'+(stepDone(t) ? " ok" : "")+'">'+(stepDone(t) ? "✓" : i+1)+'</span>'+n+'</button>').join('<span class="eArrow">›</span>');
 }
 function navHTML(){
+  if(tab==="prices" || tab==="permits") return '<div class="eNav"><button class="btn primary" data-go="est">← Back to the estimate</button><span></span></div>';
   const i = STEPS.findIndex(s => s[0]===tab), prev = STEPS[i-1], next = STEPS[i+1];
   return '<div class="eNav">'+(prev ? '<button class="btn" data-go="'+prev[0]+'">← '+prev[1]+'</button>' : '<span></span>')+
     (next ? '<button class="btn primary" data-go="'+next[0]+'">'+(tab==="prices" || tab==="permits" ? "Next (or skip)" : "Next")+': '+next[1]+' →</button>' : '<button class="btn primary" data-go="print">🖨️ Print / Save the proposal as PDF</button>')+'</div>';
@@ -609,7 +610,7 @@ async function autoBid(){
         } else if(k==="est"){
           if(!EST.lines.length){
             if(aiOn()){ const d = await draftEstimateCore(); state.estmsg = d.n+" lines, "+money(totals().price); }
-            else { const n = linesFromTakeoffCore(); state.estmsg = n+" lines from your takeoff — type the prices"; }
+            else { const n = buildFromTakeoff(); state.estmsg = n+" work areas from your takeoff, with starting prices"; }
           }
         } else if(k==="prop"){
           await scopeCore(); state.propmsg = "scope, exclusions and terms";
@@ -645,7 +646,233 @@ function measOptions(cat, sel){
   if(!cat) return "";
   return Object.entries(MEAS).map(([k, v]) => '<option value="'+k+'"'+(k===sel ? " selected" : "")+'>'+esc(v[1])+'</option>').join("");
 }
-function renderEst(){
+// ======================= 💲 the simple estimate: work areas built from ready-made work templates =======================
+// One template = one kind of work with everything it needs (materials, labor hours, equipment), with quantities that follow
+// a takeoff category and starting prices you change once — your prices are remembered for every next estimate.
+// from: area (SF) · perim (LF around areas) · line (LF) · count (EA) · job (1 per job). factor turns it into the item's unit.
+const CY = inches => inches/12/27;   // SF × depth → CY
+const TEMPLATES = {
+  sod:    {icon:"🌱", name:"Sod lawn", from:"area", keys:["sod", "lawn", "turf", "grass"], items:[
+    {desc:"Sod", unit:"SF", waste:5, mat:0.55}, {desc:"Topsoil 2in", unit:"CY", factor:CY(2), waste:10, mat:40},
+    {desc:"Prep, grade and lay sod (labor)", unit:"SF", hrs:0.015}, {desc:"Sod roller / skid steer", unit:"SF", equip:0.04}]},
+  seed:   {icon:"🌾", name:"Seed lawn", from:"area", keys:["seed", "hydroseed"], items:[
+    {desc:"Grass seed", unit:"LB", factor:0.005, mat:4}, {desc:"Starter fertilizer and straw", unit:"SF", mat:0.03},
+    {desc:"Prep, seed and cover (labor)", unit:"SF", hrs:0.005}]},
+  mulch:  {icon:"🪵", name:"Mulch beds", from:"area", keys:["mulch", "bed", "planting bed"], items:[
+    {desc:"Mulch 3in", unit:"CY", factor:CY(3), waste:10, mat:40}, {desc:"Weed control / pre-emergent", unit:"SF", mat:0.02},
+    {desc:"Spread mulch (labor)", unit:"CY", factor:CY(3), hrs:1}]},
+  shrubs: {icon:"🌳", name:"Plant shrubs", from:"count", keys:["shrub", "perennial", "plant", "gal", "bush"], items:[
+    {desc:"Shrub 3 gal", unit:"EA", mat:35}, {desc:"Soil amendment", unit:"EA", mat:3}, {desc:"Dig and plant (labor)", unit:"EA", hrs:0.5}]},
+  trees:  {icon:"🌲", name:"Plant trees", from:"count", keys:["tree", "cal", "evergreen"], items:[
+    {desc:"Tree 2.5in caliper", unit:"EA", mat:250}, {desc:"Stakes, ties and mulch ring", unit:"EA", mat:20}, {desc:"Dig and plant tree (labor)", unit:"EA", hrs:2.5},
+    {desc:"Delivery / machine", unit:"EA", equip:40}]},
+  pavers: {icon:"🧱", name:"Paver patio or walk", from:"area", keys:["paver", "patio", "walkway", "brick"], items:[
+    {desc:"Pavers", unit:"SF", waste:5, mat:4.5}, {desc:"Base gravel 6in", unit:"CY", factor:CY(6), waste:10, mat:45},
+    {desc:"Bedding sand 1in", unit:"CY", factor:CY(1), waste:10, mat:50}, {desc:"Polymeric sand", unit:"SF", mat:0.3},
+    {desc:"Edge restraint", unit:"LF", from:"perim", mat:1.5}, {desc:"Excavate, base and lay pavers (labor)", unit:"SF", hrs:0.15},
+    {desc:"Excavator, compactor and saw", unit:"SF", equip:0.5}]},
+  concrete:{icon:"⬜", name:"Concrete walk or pad 4in", from:"area", keys:["concrete", "sidewalk", "slab", "pad", "walk"], items:[
+    {desc:"Concrete 4in", unit:"CY", factor:CY(4), waste:5, mat:165}, {desc:"Base gravel 4in", unit:"CY", factor:CY(4), waste:10, mat:45},
+    {desc:"Wire mesh / rebar", unit:"SF", mat:0.45}, {desc:"Forms", unit:"LF", from:"perim", mat:1},
+    {desc:"Form, pour and finish (labor)", unit:"SF", hrs:0.08}, {desc:"Equipment / pump", unit:"SF", equip:0.3}]},
+  wall:   {icon:"🪨", name:"Retaining wall (about 3 ft)", from:"line", keys:["wall", "retaining", "block"], items:[
+    {desc:"Wall block and caps (3 ft high)", unit:"LF", mat:45}, {desc:"Drain gravel", unit:"CY", factor:0.1, mat:45},
+    {desc:"Drain pipe", unit:"LF", mat:2}, {desc:"Dig, base and build wall (labor)", unit:"LF", hrs:1.2}, {desc:"Excavator and compactor", unit:"LF", equip:5}]},
+  edging: {icon:"〰️", name:"Bed edging", from:"line", keys:["edging", "edge", "border"], items:[
+    {desc:"Edging", unit:"LF", waste:5, mat:3}, {desc:"Install edging (labor)", unit:"LF", hrs:0.05}]},
+  fence:  {icon:"🚧", name:"Fence", from:"line", keys:["fence", "rail", "gate"], items:[
+    {desc:"Fence panels, posts and hardware", unit:"LF", mat:22}, {desc:"Concrete for posts", unit:"LF", mat:1.5},
+    {desc:"Set posts and build fence (labor)", unit:"LF", hrs:0.3}, {desc:"Auger", unit:"LF", equip:1}]},
+  topsoil:{icon:"🟫", name:"Topsoil and grading", from:"area", keys:["topsoil", "grading", "grade", "soil", "fill"], items:[
+    {desc:"Topsoil 4in", unit:"CY", factor:CY(4), waste:10, mat:40}, {desc:"Spread and grade (labor)", unit:"SF", hrs:0.004}, {desc:"Skid steer", unit:"SF", equip:0.05}]},
+  cleanup:{icon:"🧹", name:"Cleanup and disposal", from:"job", keys:["cleanup", "disposal", "dumpster", "removal", "demo"], items:[
+    {desc:"Dumpster / disposal", unit:"EA", sub:550}, {desc:"Final cleanup (labor)", unit:"LS", hrs:4}]},
+  mobilize:{icon:"🚚", name:"Mobilization", from:"job", keys:["mobilization", "mobilize"], items:[
+    {desc:"Equipment delivery", unit:"LS", equip:250}, {desc:"Load, travel and set up (labor)", unit:"LS", hrs:3}]},
+  custom: {icon:"✏️", name:"Something else", from:"job", keys:[], items:[{desc:"", unit:"EA"}]},
+};
+const FROM_MEAS = {area:"sf", perim:"perim", line:"lf", count:"ea"};
+const FROM_NAME = {area:"area (SF)", perim:"perimeter (LF)", line:"length (LF)", count:"count (EA)", job:"one per job"};
+function tplFor(cat){   // the template that best fits a takeoff category, by its name, else by what's measured
+  const n = (cat.name+" "+(cat.notes||"")).toLowerCase();
+  let best = null, score = 0;
+  for(const [k, T] of Object.entries(TEMPLATES)) for(const w of T.keys) if(n.includes(w) && w.length > score){ best = k; score = w.length; }
+  if(best) return best;
+  return null;
+}
+// add one template as a work area; cat = the takeoff category its quantity follows ("" = type a quantity)
+function addTemplate(key, catId, qty, areaName){
+  const T = TEMPLATES[key]; if(!T) return 0;
+  const book = lsGet(LS.book, []) || [], cat = catId ? catOf(catId) : null;
+  let group = areaName || (cat ? cat.name : T.name), k = 2;
+  while(EST.lines.some(l => l.group===group)) group = (areaName || (cat ? cat.name : T.name))+" "+(k++);
+  for(const it of T.items){
+    const from = it.from || T.from, meas = cat && FROM_MEAS[from] ? FROM_MEAS[from] : "";
+    const b = it.desc && book.find(x => x.desc.toLowerCase()===it.desc.toLowerCase());
+    EST.lines.push({id:uid(), group, desc:it.desc, cat:meas ? cat.id : "", meas, factor:it.factor || 1,
+      qty: meas ? 0 : (from==="job" ? 1 : (num(qty) || 0)*(it.factor || 1)), unit:it.unit, waste:it.waste || 0,
+      mat:b ? b.mat : (it.mat||0), hrs:b ? b.hrs : (it.hrs||0), equip:b ? b.equip : (it.equip||0), sub:b ? b.sub : (it.sub||0),
+      note:"", src:b ? "Your price" : (it.desc ? "Starting price — change it to yours" : ""), tax:!(it.hrs && !it.mat), tpl:key});
+  }
+  return T.items.length;
+}
+// one click: a work area for every takeoff category, with the template that fits it
+function buildFromTakeoff(){
+  const have = new Set(EST.lines.map(l => l.cat).filter(Boolean));
+  let n = 0;
+  for(const c of orderedCats()){
+    if(isChildCat(c) || have.has(c.id)) continue;
+    const s = catSums(c.id); if(!s.area && !s.line && !s.count) continue;
+    const key = tplFor(c);
+    if(key){ addTemplate(key, c.id); n++; continue; }
+    const meas = bestMeas(c.id), b = (lsGet(LS.book, []) || []).find(x => x.desc.toLowerCase()===c.name.toLowerCase());
+    EST.lines.push({id:uid(), group:c.name, desc:c.name, cat:c.id, meas, factor:1, qty:0, unit:MEAS[meas][0], waste:0,
+      mat:b ? b.mat : 0, hrs:b ? b.hrs : 0, equip:b ? b.equip : 0, sub:b ? b.sub : 0, note:"", src:b ? "Your price" : "Put in your price", tax:true});
+    n++;
+  }
+  return n;
+}
+function remember(l){   // your prices follow you to the next estimate
+  if(!l.desc) return;
+  const book = (lsGet(LS.book, []) || []).filter(x => x.desc.toLowerCase()!==l.desc.toLowerCase());
+  book.push({desc:l.desc, unit:lineUnit(l), mat:l.mat, hrs:l.hrs, equip:l.equip, sub:l.sub});
+  lsSet(LS.book, book.slice(-500));
+}
+const eachCost = l => l.mat + l.equip + l.sub + l.hrs*EST.rates.labor;
+function kindOf(l){ const k = [l.mat && "mat", l.hrs && "hrs", l.equip && "equip", l.sub && "sub"].filter(Boolean); return k.length===1 ? k[0] : k.length ? "mix" : "mat"; }
+const KIND = {mat:"Material", hrs:"Labor", equip:"Equipment", sub:"Subcontract", mix:"Mixed"};
+let openLine = null;
+function renderEstSimple(){
+  const R = EST.rates, t = totals(), groups = [], byG = new Map();
+  for(const l of EST.lines){ const g = l.group || "General"; if(!byG.has(g)){ byG.set(g, []); groups.push(g); } byG.get(g).push(l); }
+  const margin = R.markup > 0 ? R.markup/(100+R.markup)*100 : 0;
+  const factor = t.direct ? t.price/t.direct : 1 + R.markup/100;
+  let areas = "";
+  for(const g of groups){
+    const ls = byG.get(g), cost = ls.reduce((s, l) => s + lineCost(l).total, 0), hrs = ls.reduce((s, l) => s + lineCost(l).hrs, 0);
+    areas += `<div class="wArea" data-g="${esc(g)}"><div class="wHead"><input class="wName" data-gname value="${esc(g)}" title="Rename this work area">
+      <span class="eSrc">${nfmt(hrs, 1)} h</span><b class="wPrice" title="Price to the customer for this work area">${money(cost*factor)}</b>
+      <button class="x" data-gdel title="Delete this work area">✕</button></div><div class="wRows">`;
+    for(const l of ls){
+      const c = lineCost(l), linked = !!(l.cat && catOf(l.cat)), k = kindOf(l), isOpen = openLine===l.id;
+      const qty = linked ? '<b>'+nfmt(c.q, c.q < 10 ? 2 : 0)+'</b> '+esc(lineUnit(l)) : '<input class="qty" data-f="qty" value="'+esc(r2(l.qty))+'"> '+esc(lineUnit(l));
+      const each = k==="mix" ? '<span title="Material + labor + equipment + subcontract for one '+esc(lineUnit(l))+'">'+money(eachCost(l))+'</span>'
+        : k==="hrs" ? '<input class="num" data-f="hrs" value="'+esc(l.hrs)+'"> h'
+        : '$<input class="num" data-f="'+k+'" value="'+esc(l[k])+'">';
+      areas += `<div class="wRow${isOpen ? " open" : ""}" data-id="${esc(l.id)}">
+        <span class="wKind k-${k}" title="${KIND[k]}">${k==="hrs" ? "👷" : k==="equip" ? "🚜" : k==="sub" ? "🤝" : k==="mix" ? "◆" : "📦"}</span>
+        <input class="wDesc" data-f="desc" value="${esc(l.desc)}" placeholder="What is it?" list="eBookList">
+        <span class="wQty">${qty}${linked ? '<div class="eSrc">from '+esc(catOf(l.cat).name)+'</div>' : ""}</span>
+        <span class="wEach">${each}<div class="eSrc">each</div></span>
+        <span class="wCost">${money(c.total)}</span>
+        <button class="x" data-act="more" title="More: where the quantity comes from, waste, all costs">${isOpen ? "▴" : "▾"}</button>
+        ${isOpen ? `<div class="wMore">
+          <label>Quantity from<select data-f="cat">${catOptions(linked ? l.cat : "")}</select></label>
+          ${linked ? '<label>Measure<select data-f="meas">'+measOptions(l.cat, l.meas)+'</select></label><label>× factor<input class="num" data-f="factor" value="'+esc(+(+l.factor).toFixed(5))+'"></label>' : ""}
+          <label>Unit<input data-f="unit" value="${esc(lineUnit(l))}" style="width:60px"></label>
+          <label>Waste %<input class="num" data-f="waste" value="${esc(l.waste)}"></label>
+          <label>Material $<input class="num" data-f="mat" value="${esc(l.mat)}"></label>
+          <label>Labor hours<input class="num" data-f="hrs" value="${esc(l.hrs)}"></label>
+          <label>Equipment $<input class="num" data-f="equip" value="${esc(l.equip)}"></label>
+          <label>Subcontract $<input class="num" data-f="sub" value="${esc(l.sub)}"></label>
+          <label class="eRow" style="gap:4px"><input type="checkbox" data-f="tax" ${l.tax!==false ? "checked" : ""}> Taxed</label>
+          <button class="btn" data-act="del">🗑 Delete item</button>
+          ${l.src ? '<div class="eSrc" style="flex-basis:100%">'+esc(l.src.slice(0, 200))+'</div>' : ""}</div>` : ""}
+      </div>`;
+    }
+    areas += `</div><button class="btn wAdd" data-additem>＋ Item</button></div>`;
+  }
+  const cats = orderedCats().filter(c => !isChildCat(c)), todo = cats.filter(c => !EST.lines.some(l => l.cat===c.id) && (catSums(c.id).area || catSums(c.id).line || catSums(c.id).count));
+  $("eMain").innerHTML = `
+  <div class="wTiles">
+    <div class="wTile"><span>Your cost</span><b>${money(t.direct)}</b><em>materials, tax, labor, equipment</em></div>
+    <div class="wTile"><span>Break-even</span><b>${money(t.cost)}</b><em>cost + ${esc(R.overhead)}% overhead</em></div>
+    <div class="wTile hi"><span>Price to the customer</span><b>${money(t.price)}</b><em>profit ${money(t.profit)} · <label>margin <input id="eMargin" value="${esc(r2(margin))}">%</label></em></div>
+    <div class="wTile"><span>Crew time</span><b>${nfmt(t.hrs, 1)} h</b><em>${nfmt(t.days, 1)} days for a crew of ${esc(R.crew)}</em></div>
+  </div>
+  ${todo.length ? `<div class="eCard eHero"><h3>⚡ Build the estimate from your takeoff</h3>
+    <p class="eD">${todo.map(c => esc(c.name)+(tplFor(c) ? ' → <b>'+esc(TEMPLATES[tplFor(c)].name)+'</b>' : "")).join(" · ")}</p>
+    <p class="eD">Each one gets its materials, labor and equipment with starting prices. Change any price once — it's remembered for every next estimate.</p>
+    <div class="eRow"><button class="btn primary big" id="eBuild">⚡ Build it (${todo.length})</button>${aiOn() ? '<button class="btn" id="eAiDraft">✨ Let the AI do it instead</button>' : ""}</div></div>` : ""}
+  ${areas || (todo.length ? "" : '<div class="eNote">Nothing measured yet. Measure your plan (back to the takeoff), or add the work by hand with <b>＋ Add work</b>.</div>')}
+  <div class="eRow" style="margin:4px 0 14px"><button class="btn primary" id="eAddWork">＋ Add work</button>
+    <button class="btn" id="eGoPrices">🏷️ Check store prices</button><button class="btn" id="eGoPermits">🏛️ Permits for this job</button>
+    <span class="sp" style="flex:1"></span><label class="eRow" style="gap:4px; font-size:12px; color:var(--dim)"><input type="checkbox" id="eMore"> Spreadsheet view</label></div>
+  <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div>
+  <details class="eCard" ${lsGet("pt.est.setup", false) ? "" : "open"} id="eSetup"><summary><b>⚙️ Your company numbers</b> <span class="eSrc">— set once, used in every estimate</span></summary>
+    <div class="eGrid" style="margin-top:8px">
+      <label>Labor cost $ per hour<input data-r="labor" value="${esc(R.labor)}" title="What an hour of labor costs you, with taxes and insurance"></label>
+      <label>Overhead %<input data-r="overhead" value="${esc(R.overhead)}" title="Insurance, trucks, office, your own time"></label>
+      <label>Sales tax % on materials<input data-r="tax" value="${esc(R.tax)}"></label>
+      <label>Crew size<input data-r="crew" value="${esc(R.crew)}"></label></div></details>
+  <datalist id="eBookList">${(lsGet(LS.book, []) || []).map(b => '<option value="'+esc(b.desc)+'">').join("")}</datalist>`;
+  wireEstSimple();
+}
+function refreshTiles(){ if(tab==="est" && lsGet(LS.simple, true)!==false){ const y = $("estPanel").querySelector(".eBody").scrollTop; renderTab(); $("estPanel").querySelector(".eBody").scrollTop = y; } }
+function wireEstSimple(){
+  const root = $("eMain");
+  const keep = fn => (...a) => { const b = $("estPanel").querySelector(".eBody"), y = b.scrollTop; fn(...a); b.scrollTop = y; };
+  if($("eBuild")) $("eBuild").onclick = () => { const n = buildFromTakeoff(); changed(); renderTab(); say("⚡ "+n+" work area"+(n===1 ? "" : "s")+" added — change any starting price to yours", 6000); };
+  if($("eAiDraft")) $("eAiDraft").onclick = aiDraftEstimate;
+  $("eAddWork").onclick = () => showTemplates();
+  $("eGoPrices").onclick = () => { tab = "prices"; renderTab(); };
+  $("eGoPermits").onclick = () => { tab = "permits"; renderTab(); };
+  $("eMore").onchange = e => { lsSet(LS.simple, !e.target.checked); renderTab(); };
+  $("eSetup").ontoggle = () => lsSet("pt.est.setup", !$("eSetup").open);
+  $("eMargin").onchange = keep(() => { const m = num($("eMargin").value); if(m >= 0 && m < 95){ EST.rates.markup = r2(m/(100-m)*100); saveRates(); changed(); renderTab(); } });
+  root.querySelectorAll("[data-r]").forEach(i => i.onchange = keep(() => { EST.rates[i.dataset.r] = num(i.value); saveRates(); changed(); renderTab(); }));
+  root.querySelectorAll("[data-gname]").forEach(i => i.onchange = () => { const old = i.closest(".wArea").dataset.g, v = i.value.trim() || old; EST.lines.forEach(l => { if((l.group || "General")===old) l.group = v; }); changed(); renderTab(); });
+  root.querySelectorAll("[data-gdel]").forEach(b => b.onclick = () => { const g = b.closest(".wArea").dataset.g; if(!confirm("Delete the work area “"+g+"” and its items?")) return; EST.lines = EST.lines.filter(l => (l.group || "General")!==g); changed(); renderTab(); });
+  root.querySelectorAll("[data-additem]").forEach(b => b.onclick = () => { const g = b.closest(".wArea").dataset.g, id = uid(); EST.lines.push({id, group:g, desc:"", cat:"", meas:"", factor:1, qty:1, unit:"EA", waste:0, mat:0, hrs:0, equip:0, sub:0, note:"", src:"", tax:true}); openLine = id; changed(); renderTab(); });
+  root.addEventListener("change", keep(e => {
+    const i = e.target.closest("[data-f]"), row = e.target.closest(".wRow"); if(!i || !row) return;
+    const l = lineById(row.dataset.id); if(!l) return;
+    const f = i.dataset.f;
+    if(f==="cat"){ l.cat = i.value; l.meas = l.cat ? bestMeas(l.cat) : ""; if(l.cat) l.unit = MEAS[l.meas][0]; else l.qty = r2(lineQty(l)); l.factor = 1; }
+    else if(f==="meas"){ l.meas = i.value; l.unit = MEAS[l.meas][0]; }
+    else if(f==="tax") l.tax = i.checked;
+    else if(f==="desc"){ l.desc = i.value; const b = (lsGet(LS.book, []) || []).find(x => x.desc===l.desc); if(b && !l.mat && !l.hrs && !l.equip && !l.sub) Object.assign(l, {mat:b.mat, hrs:b.hrs, equip:b.equip, sub:b.sub}); }
+    else if(f==="unit") l.unit = i.value;
+    else { l[f] = num(i.value); if(["mat", "hrs", "equip", "sub"].includes(f)){ l.src = "Your price"; remember(l); } }
+    changed(); renderTab();
+  }));
+  root.addEventListener("click", e => {
+    const b = e.target.closest("[data-act]"), row = e.target.closest(".wRow"); if(!b || !row) return;
+    const l = lineById(row.dataset.id); if(!l) return;
+    if(b.dataset.act==="more"){ openLine = openLine===l.id ? null : l.id; keep(renderTab)(); }
+    if(b.dataset.act==="del"){ EST.lines = EST.lines.filter(x => x!==l); changed(); keep(renderTab)(); }
+  });
+}
+// ＋ Add work: pick the kind of work, then where its quantity comes from
+function showTemplates(){
+  let b = $("tplBack");
+  if(!b){ b = document.createElement("div"); b.className = "eBack"; b.id = "tplBack"; document.body.appendChild(b); b.addEventListener("mousedown", e => { if(e.target===b) b.classList.remove("open"); }); }
+  const pick = key => {
+    const T = TEMPLATES[key], cats = orderedCats().filter(c => !isChildCat(c));
+    const guess = cats.find(c => tplFor(c)===key && !EST.lines.some(l => l.cat===c.id));
+    b.innerHTML = `<div class="eModal" style="width:460px"><h3>${T.icon} ${esc(T.name)}</h3>
+      ${T.from==="job" ? '<p class="eD">Added once for the job. You can change every item and price after.</p>' : `
+      <label class="eF" style="max-width:none">Quantity from my takeoff (${FROM_NAME[T.from]})<select id="tplCat"><option value="">— I'll type the quantity —</option>${cats.map(c => '<option value="'+esc(c.id)+'"'+(guess && guess.id===c.id ? " selected" : "")+'>'+esc(c.name)+'</option>').join("")}</select></label>
+      <label class="eF" style="max-width:none" id="tplQtyL">Quantity (${MEAS[FROM_MEAS[T.from]][0]})<input id="tplQty" inputmode="decimal"></label>`}
+      <label class="eF" style="max-width:none">Work area name<input id="tplName" value="${esc(guess ? guess.name : T.name)}"></label>
+      <p class="eSrc">Adds: ${T.items.map(i => esc(i.desc || "a blank item")).join(", ")}</p>
+      <div class="actions"><button class="btn" id="tplBackBtn">← Back</button><button class="btn primary" id="tplAdd">＋ Add</button></div></div>`;
+    const sync = () => { if($("tplQtyL")) $("tplQtyL").style.display = $("tplCat").value ? "none" : ""; };
+    if($("tplCat")){ $("tplCat").onchange = () => { const c = catOf($("tplCat").value); if(c) $("tplName").value = c.name; sync(); }; sync(); }
+    $("tplBackBtn").onclick = list;
+    $("tplAdd").onclick = () => { addTemplate(key, $("tplCat") ? $("tplCat").value : "", $("tplQty") ? $("tplQty").value : 0, $("tplName").value.trim()); b.classList.remove("open"); changed(); renderTab(); say("＋ "+T.name+" added"); };
+  };
+  const list = () => {
+    b.innerHTML = `<div class="eModal" style="width:620px"><h3>＋ Add work</h3><p class="eD">Pick the kind of work. It comes with its materials, labor and equipment — you change any price once and it's remembered.</p>
+      <div class="tplGrid">${Object.entries(TEMPLATES).map(([k, T]) => '<button class="tplBtn" data-tpl="'+k+'"><span>'+T.icon+'</span>'+esc(T.name)+'</button>').join("")}</div>
+      <div class="actions"><button class="btn" id="tplClose">Close</button></div></div>`;
+    $("tplClose").onclick = () => b.classList.remove("open");
+    b.querySelectorAll("[data-tpl]").forEach(x => x.onclick = () => pick(x.dataset.tpl));
+  };
+  list(); b.classList.add("open");
+}
+function renderEst(){ if(lsGet(LS.simple, true) !== false) renderEstSimple(); else renderEstTable(); }
+function renderEstTable(){
   const R = EST.rates, book = lsGet(LS.book, []) || [], simple = lsGet(LS.simple, true) !== false;
   const groups = [], byG = new Map();
   for(const l of EST.lines){ const g = l.group || "General"; if(!byG.has(g)){ byG.set(g, []); groups.push(g); } byG.get(g).push(l); }
@@ -781,7 +1008,7 @@ function linesFromTakeoffCore(){
 async function aiDraftEstimate(){
   const err = $("eErr"); err.hidden = true;
   if(!takeoffSummary().length){ err.textContent = "Measure something first (or use ✨ AI takeoff) — the AI drafts the estimate from your categories."; err.hidden = false; return; }
-  if(!aiOn()){ linesFromTakeoff(); const e2 = $("eErr"); e2.style.color = "var(--dim)"; e2.textContent = AI_OFF+" Lines were made from your takeoff (with your price book's prices where they match) — type the rest."; e2.hidden = false; return; }
+  if(!aiOn()){ buildFromTakeoff(); changed(); renderTab(); const e2 = $("eErr"); e2.style.color = "var(--dim)"; e2.textContent = AI_OFF+" Lines were made from your takeoff (with your price book's prices where they match) — type the rest."; e2.hidden = false; return; }
   const stop = busy($("eBusy"), "Drafting the estimate from your takeoff");
   try{
     const d = await draftEstimateCore();
