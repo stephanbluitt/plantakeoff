@@ -18,7 +18,7 @@
 // All numbers in the estimate are worked out here — never by the AI.
 (function(){
 "use strict";
-const VER = "3.15.1";
+const VER = "3.15.2";
 const LS = {rates:"pt.est.rates", trade:"pt.ai.trade", simple:"pt.est.simple", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob", works:"pt.workprices"};
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -333,22 +333,44 @@ const TAKEOFF_SYSTEM = `You are a senior construction estimator doing a quantity
 
 Find what must be measured and priced, grouped the way an estimator would set up takeoff categories (one item per category, e.g. "Sod", "Mulch beds 3in", "Concrete walk 4in", "Shrubs - 3 gal", "Trees - 2.5in cal", "Aluminum edging"). Use the plan's legend, schedules, keynotes and labels for names and specs. Only include things this sheet shows; skip title blocks, notes-only items and things labelled existing-to-remain unless asked.
 
-Geometry, in absolute pixels of the image named by "image" (1 = whole sheet; close-ups are numbered after it):
-- kind "area": in "locations" give one point per separate space, placed on open paper well inside that space (not on a line, hatch, text or symbol), and in near_text the exact words of a label printed inside that space, copied from the word list ("" if none). In "paths" give the outline corners of each space in order, one path per space, in the same order as the locations.
-- kind "line": in "paths" give the points along each run (fence, edging, curb, wall, pipe), one path per separate run. "locations" stays empty.
-- kind "count": in "locations" give one point at the centre of each symbol or item. If a schedule or label gives the quantity, put it in written_qty too.
-For lines and counts near_text is "". Prefer image 1 for coordinates; use a close-up only when it shows the spot much more clearly.
+Answer with plain lines only, fields separated by " | ", nothing before or after:
+SHEET | title | discipline | drawing scale exactly as written (e.g. 1" = 20' or 1/8" = 1'-0"), empty if none is written
+SUMMARY | one sentence
+NOTE | an assumption (at most 3 of these lines)
+ITEM | kind | category | description of at most 10 words | spec | quantity written on the plan (0 if none) | its unit | high, medium or low | places | paths
 
-scale_text: the drawing scale exactly as written (e.g. 1" = 20' or 1/8" = 1'-0"), or "" if none is written. Put quantities written on the plan in written_qty/written_unit (0 and "" when none). Confidence: high when the item is clearly drawn and labelled. State any assumption briefly.`;
-function takeoffSchema(){
-  const pt = S.obj({image:S.int, x:S.num, y:S.num, near_text:S.str});
-  return S.obj({
-    sheet: S.obj({title:S.str, discipline:S.str, scale_text:S.str}),
-    summary: S.str,
-    assumptions: S.arr(S.str),
-    items: S.arr(S.obj({category:S.str, kind:S.en("area", "line", "count"), description:S.str, spec:S.str,
-      locations:S.arr(pt), paths:S.arr(S.obj({points:S.arr(pt)})), written_qty:S.num, written_unit:S.str, confidence:S.en("high", "medium", "low")})),
-  });
+One ITEM line per category, at most 14, never the same category twice. Points are x,y in whole pixels of image 1.
+- kind area: in places, one point per separate space, on open paper well inside it (not on a line, hatch, text or symbol), followed by the words of the label printed inside that space in quotes, copied from the word list; separate places with ;. In paths, the corners of each space in order (at most 12 corners), separated by spaces, one path per space in the same order, separated by ;.
+- kind line: places stays empty. In paths, the points along each run (fence, edging, curb, wall, pipe), separate runs with ;.
+- kind count: in places, one point at the centre of each symbol, separated by ;. paths stays empty.
+If a close-up shows a spot much more clearly, write 2:x,y for a point in the pixels of image 2, 3:x,y for image 3 and so on.
+Confidence is high when the item is clearly drawn and labelled.
+
+Example:
+SHEET | Planting plan | landscape | 1" = 10'
+SUMMARY | Front yard with a new lawn and a planting bed.
+ITEM | area | Sod | New lawn in the front yard | | 0 | | high | 420,310 "LAWN"; 700,520 | 300,200 560,200 560,420 300,420; 640,480 760,480 760,560 640,560
+ITEM | line | Steel edging | Edge of the bed | 4 in | 0 | | medium | | 300,420 560,420 560,500
+ITEM | count | Shrubs - 3 gal | Boxwood along the front | 3 gal | 12 | EA | high | 310,440; 330,440; 350,440 |`;
+// the AI's lines → {sheet, summary, assumptions, items}
+function readTakeoffLines(text){
+  const D = {sheet:{title:"", discipline:"", scale_text:""}, summary:"", assumptions:[], items:[]};
+  const pts = t => [...String(t||"").matchAll(/(?:(\d+)\s*:\s*)?(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g)].map(m => ({image:+(m[1]||1), x:+m[2], y:+m[3], near_text:""}));
+  for(const raw of String(text||"").split(/\r?\n/)){
+    const f = raw.replace(/^[\s\-*`]+/, "").split("|").map(x => x.trim()), k = f[0].toUpperCase();
+    if(k==="SHEET") D.sheet = {title:f[1]||"", discipline:f[2]||"", scale_text:f[3]||""};
+    else if(k==="SUMMARY") D.summary = f[1]||"";
+    else if(k==="NOTE"){ if(f[1]) D.assumptions.push(f[1]); }
+    else if(k==="ITEM"){
+      const kind = (f[1]||"").toLowerCase(); if(!/^(area|line|count)$/.test(kind) || !f[2]) continue;
+      const places = (f[8]||"").split(";").map(t => { const q = t.match(/["“](.*)["”]/), p = pts(t.replace(/["“].*$/, ""))[0]; return p && Object.assign(p, {near_text:kind==="area" && q ? q[1].replace(/\\/g, "") : ""}); }).filter(Boolean);
+      const paths = (f[9]||"").split(";").map(t => ({points:pts(t)})).filter(x => x.points.length > 1);
+      const it = {category:f[2], kind, description:f[3]||"", spec:f[4]||"", written_qty:parseFloat((f[5]||"").replace(/,/g, ""))||0, written_unit:f[6]||"", confidence:/^(high|medium|low)$/i.test(f[7]||"") ? f[7].toLowerCase() : "medium", locations:kind==="line" ? [] : places, paths:kind==="count" ? [] : paths};
+      if(it.locations.length || it.paths.length || it.written_qty) D.items.push(it);
+    }
+  }
+  if(!D.items.length && !D.sheet.title && !D.summary) throw new Error("The AI's answer couldn't be read — try again.");
+  return D;
 }
 let aiLast = null;
 function aiModalHTML(){
@@ -409,8 +431,8 @@ async function readSheet(trade, focus, detail){
   });
   content.push({type:"text", text:"Words printed on the sheet (x,y on image 1, then the text):\n"+(sh.words || "(none — this may be a scanned sheet)")});
   content.push({type:"text", text:"Trade: "+TRADES[trade]+(focus ? "\nFocus from the estimator: "+focus : "")+"\nDo the takeoff for this sheet."});
-  const r = await askAI({system:TAKEOFF_SYSTEM, content, schema:takeoffSchema(), maxTokens:12000});
-  const data = parseJSON(r.text);
+  const r = await askAI({system:TAKEOFF_SYSTEM, content, maxTokens:5000});
+  const data = readTakeoffLines(r.text);
   return {doc:sh.doc, page:sh.page, imgs:sh.imgs.map(im => ({s:im.s, x0:im.x0, y0:im.y0, W:im.W, H:im.H})), data, trade, words:sh.wordsPdf || []};
 }
 async function runAiTakeoff(){
