@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Política de privacidad — TerraTakeoff</title>
+<meta name="description" content="Política de privacidad — TerraTakeoff">
+<link rel="canonical" href="https://terratakeoff.com/es/privacy.html">
+<link rel="alternate" hreflang="es" href="https://terratakeoff.com/es/privacy.html">
+<link rel="alternate" hreflang="en" href="https://terratakeoff.com/privacy.html">
+<link rel="alternate" hreflang="x-default" href="https://terratakeoff.com/privacy.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Política de privacidad — TerraTakeoff">
+<meta property="og:description" content="Política de privacidad — TerraTakeoff">
+<meta property="og:url" content="https://terratakeoff.com/es/privacy.html">
+<meta property="og:image" content="https://terratakeoff.com/assets/og-es.png?v=1.24">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f7f3">
+<link rel="icon" href="../assets/icon.svg?v=1.23" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/icon-180.png?v=1.23">
+<link rel="preload" href="../assets/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/site.css?v=1.27.0">
+</head>
+<body>
+<a class="sr" href="#main">Saltar al contenido</a>
+<header class="top"><div class="wrap">
+  <a class="logo" href="/es/"><img src="../assets/icon.svg?v=1.23" alt="" width="30" height="30"><b>TERRA<i>TAKEOFF</i></b></a>
+  <nav class="nav" aria-label="Main">
+    <a class="hide-sm" href="/es/#pricing">Precios</a>
+    <a href="/app/?lang=es">Iniciar sesión</a>
+    <a class="lang" href="/" hreflang="en" lang="en" data-setlang="en">English</a>
+    <a class="btn sm hide-sm" href="/app/?signup=1&amp;lang=es">Prueba gratis</a>
+  </nav>
+</div></header>
+<main id="main" class="doc">
+<h1>Política de privacidad</h1>
+<p class="upd">Última actualización: 10 de noviembre de 2026</p>
+
+
+<p class="note">Esta es una traducción de cortesía. Si hay alguna diferencia, vale la versión en inglés.</p>
+<p>Esta política explica qué información recoge TerraTakeoff, cómo la usamos y qué opciones tienes. "Nosotros" significa <span data-co>TerraTakeoff</span>.</p>
+
+<h2>Qué recogemos</h2>
+<ul>
+<li><b>Datos de la cuenta:</b> tu correo electrónico y tu contraseña. Las contraseñas se guardan cifradas (con hash), así que nadie, ni nosotros, puede leerlas. Si entras con Google, recibimos de Google tu nombre, tu correo y tu foto de perfil, nunca tu contraseña de Google.</li>
+<li><b>Cotizaciones y comparaciones:</b> los archivos de cotizaciones que subes (PDF, Excel o CSV), el texto que se lee de ellos en tu navegador, lo que lee la IA (proveedores, partidas, cantidades, precios, exclusiones), tus correcciones, las comparaciones y sus versiones guardadas, la ingeniería de valor, los perfiles de precios, las plantillas de informes y la marca de tu empresa (como un logo). Las cotizaciones pueden incluir los datos de contacto comerciales y los precios del proveedor.</li>
+<li><b>Datos del equipo:</b> si estás en un equipo, tu pertenencia y tu rol, las invitaciones (el correo invitado) y un registro de actividad de acciones como subidas, cambios, exportaciones y cambios de rol, con quién las hizo y cuándo.</li>
+<li><b>Registros de uso:</b> cuántas comparaciones con IA y créditos de documentos usa tu equipo, el tamaño de las solicitudes a la IA (en tokens) y su costo estimado, los procesos fallidos y el almacenamiento usado — para aplicar los límites de tu plan y mantener el Servicio funcionando.</li>
+<li><b>Tu contenido:</b> los planos PDF que subes y tus proyectos, medidas, nombres y notas.</li>
+<li><b>Registro de lo que subes:</b> por cada plano que subes, la hora, el tamaño, una huella digital del archivo (SHA-256) y la dirección IP desde la que se subió, vinculados a tu cuenta.</li>
+<li><b>Datos de facturación:</b> tu plan, su estado y un número de cliente de Stripe. Stripe recoge los datos de tu tarjeta directamente; nunca vemos ni guardamos el número de tu tarjeta.</li>
+<li><b>Información técnica:</b> dirección IP, tipo de navegador y registros de solicitudes que guardan nuestros proveedores de alojamiento por seguridad y para resolver problemas.</li>
+<li><b>Tu aceptación:</b> qué versión de los Términos aceptaste, las casillas que marcaste y cuándo, como registro de nuestro acuerdo.</li>
+<li><b>Búsquedas en el mapa:</b> las direcciones que escribes en la búsqueda del mapa se envían a Esri para encontrarlas (o, si Esri no está configurado, a Photon, un buscador gratuito de OpenStreetMap de Komoot).</li>
+<li><b>En tu equipo:</b> tu idioma, unidades, tema, la última posición del mapa y una copia de respaldo del trabajo sin guardar se guardan en el almacenamiento local de tu navegador. No usamos cookies de publicidad ni de rastreo.</li>
+</ul>
+
+<h2>Procesamiento de cotizaciones con IA</h2>
+<p>Cuando subes una cotización, el texto del documento se envía a Cloudflare Workers AI, que ejecuta un modelo de IA abierto (actualmente Llama 3.3 de Meta, ejecutado por Cloudflare — Meta no recibe tus documentos) para pasar las líneas a una tabla. Las páginas sin texto (escaneos o fotos) se envían como imágenes a un modelo de visión que ejecuta Cloudflare (actualmente Llama 4 Scout de Meta) para que escriba su texto. Las hojas de cálculo cuyas columnas reconocemos se leen sin IA. Para emparejar las mismas partidas entre proveedores, también se pueden enviar a la IA las descripciones (no los precios). No usamos tus documentos para entrenar modelos de IA. Según los términos de Cloudflare Workers AI, no guarda los documentos ni los resultados después de procesar una solicitud y no los usa para entrenar modelos de IA. Nuestro software revisa lo que entrega la IA, y tú puedes revisarlo y corregirlo.</p>
+<p>Para no leer — ni cobrar créditos por — el mismo documento dos veces, guardamos una huella (SHA-256) de cada archivo de cotización dentro de la cuenta de tu equipo. Los documentos y resultados nunca se comparten entre empresas distintas.</p>
+
+<h2>Para qué la usamos</h2>
+<ul>
+<li>Para que TerraTakeoff funcione: iniciar tu sesión, guardar y abrir tus proyectos, mostrar mapas, leer y comparar cotizaciones y permitir que tu equipo trabaje junto.</li>
+<li>Para aplicar los límites de tu plan y conocer el costo de las funciones de IA (en totales, sin leer tus documentos).</li>
+<li>Para cobrarte y administrar tu suscripción.</li>
+<li>Para enviarte correos de la cuenta, como confirmaciones, cambios de contraseña y avisos de cobro. No enviamos correos de publicidad salvo que lo aceptes.</li>
+<li>Para mantener el Servicio seguro y resolver problemas.</li>
+</ul>
+<p>No vendemos tu información personal ni la compartimos para publicidad. No usamos rastreadores o píxeles de publicidad, herramientas que graban la sesión, ni chats que registren lo que escribes o cómo te mueves por el sitio. Revisamos lo que se sube para mantener el Servicio seguro e investigar archivos dañinos o que infrinjan derechos.</p>
+
+<h2>Con quién la compartimos</h2>
+<p>Empresas que procesan datos por nosotros bajo contrato:</p>
+<ul>
+<li>Cloudflare: alojamiento y entrega del sitio, cuentas y base de datos (D1), almacenamiento de tus planos y cotizaciones (R2), lectura de cotizaciones con IA (Workers AI) y la verificación de seguridad al iniciar sesión (Turnstile, si está activada). Tus archivos y la base de datos se guardan en la región de Cloudflare del este de Norteamérica; la lectura con IA corre en la red de Cloudflare, que puede procesar una solicitud en otro país.</li>
+<li>Stripe: pagos y facturación.</li>
+<li>Esri: mapas, imágenes satelitales y búsqueda de direcciones. Si el servicio de Esri no está configurado o disponible, la app usa servicios públicos gratuitos: Photon (de Komoot, basado en OpenStreetMap) para buscar direcciones, e imágenes del gobierno de EE. UU. (USGS The National Map, ortoimágenes del estado de Nueva York).</li>
+<li>Resend: envío de correos de la cuenta, como confirmaciones, cambios de contraseña e invitaciones de equipo.</li>
+<li>Google: solo si eliges "Continuar con Google" para iniciar sesión.</li>
+<li>cdnjs, jsDelivr y unpkg: entregan partes del código de la app a tu navegador y ven tu dirección IP al hacerlo.</li>
+</ul>
+<p>Dentro de tu equipo: tu correo, tu rol y tu actividad los ven el dueño y los administradores del equipo, y lo que agregas a proyectos compartidos y a las comparaciones del equipo lo ven tus compañeros. Los informes que descargas y envías los compartes tú.</p>
+<p>También podemos revelar información cuando la ley lo exija, para proteger nuestros derechos o la seguridad de los usuarios, o como parte de la venta o fusión del negocio, en cuyo caso te avisaremos.</p>
+
+<h2>Cuánto tiempo la guardamos</h2>
+<p>Las cotizaciones, las comparaciones y sus versiones guardadas siguen las mismas reglas que los proyectos (se guardan mientras el plan esté activo; en la prueba gratis, se borran 3 meses después de agregarse; cuando termina una suscripción, 6 meses después del período pagado). Los registros de uso se guardan unos 13 meses y los registros de actividad del equipo 24 meses.
+Los registros de lo que subes se guardan 12 meses, aunque se borre el proyecto o la cuenta, y luego se borran. Mientras tu suscripción esté activa. Si no te suscribes, cada proyecto de la prueba gratis y sus planos se borran 3 meses después de crear el proyecto. Cuando una suscripción termina (mensual o anual), se guardan 6 meses después del final del período pagado y luego se borran para siempre (de las copias de seguridad en 30 días más). Cuando borras un proyecto o quitas un plano, sus archivos se borran de nuestros servidores enseguida. Si borras tu cuenta en Configuración, se borra enseguida y tus archivos de planos salen de nuestro almacenamiento en 2 días. Si nos pides por correo borrar tu cuenta, borramos tu contenido en 30 días y de las copias de seguridad en 60 días. Los registros de cobro se guardan el tiempo que exija la ley de impuestos. Para que cada persona tenga una sola prueba gratis, guardamos un
+código de una sola vía hecho a partir de tu correo (no el correo en sí), incluso después de cerrar la cuenta.</p>
+
+<h2>Seguridad</h2>
+<p>Los datos viajan cifrados (HTTPS). Tus proyectos, planos y cotizaciones se guardan de forma que solo tu cuenta — o, en el contenido del equipo, tu equipo — puede abrirlos; nuestros servidores revisan cada solicitud, y una empresa nunca puede ver los documentos de otra. Revisamos que lo que se sube sean planos PDF reales, y los archivos de planos se entregan de forma que no puedan ejecutarse como páginas web. Ningún sistema es
+perfectamente seguro, así que usa una contraseña fuerte que no uses en otro lugar.</p>
+
+<h2>Tus opciones</h2>
+<p>Puedes ver y editar tus proyectos y comparaciones en la app, descargar tus reportes y PDF con marcas, borrar documentos de cotizaciones, salir de un equipo y cerrar tu cuenta. El dueño y los administradores de un equipo pueden borrar los documentos y comparaciones del equipo y quitar compañeros. Para obtener una copia
+de tus datos, corregirlos o borrarlos, escríbenos. Si vives en un estado que te da derechos de privacidad adicionales, como California,
+los respetamos.</p>
+
+<h2>Menores</h2>
+<p>TerraTakeoff es para adultos que lo usan en su trabajo. No está pensado para menores de 18 años y no recogemos a sabiendas información de menores.</p>
+
+<h2>Cambios</h2>
+<p>Publicaremos los cambios en esta página y actualizaremos la fecha de arriba. Si un cambio es importante, te escribiremos.</p>
+
+<h2>Contacto</h2>
+<p>Preguntas o solicitudes de privacidad: <a data-email href="mailto:support@terratakeoff.com">support@terratakeoff.com</a>.</p>
+
+</main>
+<footer><div class="wrap">
+  <span class="co">© <span data-year>2026</span> <span data-co>TerraTakeoff</span> · <span data-rights>Todos los derechos reservados</span></span>
+  <span class="made"><svg class="flag" viewBox="0 0 19 10" aria-hidden="true"><rect width="19" height="10" fill="#b22234"/><path d="M0 1.15h19M0 2.69h19M0 4.23h19M0 5.77h19M0 7.31h19M0 8.85h19" stroke="#fff" stroke-width=".77"/><rect width="7.6" height="5.38" fill="#3c3b6e"/></svg>Hecho en EE. UU.</span>
+  <a href="/es/terms.html">Términos</a>
+  <a href="/es/privacy.html">Privacidad</a>
+  <a href="/es/refund.html">Reembolsos</a>
+  <a href="/es/faq.html">Preguntas</a>
+  <a href="/es/whats-new.html">Novedades</a>
+  <a data-email href="mailto:support@terratakeoff.com">Contacto</a>
+  <a data-social="instagram" href="#" hidden>Instagram</a>
+  <a data-social="tiktok" href="#" hidden>TikTok</a>
+</div></footer>
+<script src="/config.js?v=1.20.0"></script>
+<script src="../assets/site.js?v=1.20.0"></script>
+
+</body>
+</html>

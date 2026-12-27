@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — TerraTakeoff</title>
+<meta name="description" content="Privacy Policy — TerraTakeoff">
+<link rel="canonical" href="https://terratakeoff.com/privacy.html">
+<link rel="alternate" hreflang="en" href="https://terratakeoff.com/privacy.html">
+<link rel="alternate" hreflang="es" href="https://terratakeoff.com/es/privacy.html">
+<link rel="alternate" hreflang="x-default" href="https://terratakeoff.com/privacy.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Privacy Policy — TerraTakeoff">
+<meta property="og:description" content="Privacy Policy — TerraTakeoff">
+<meta property="og:url" content="https://terratakeoff.com/privacy.html">
+<meta property="og:image" content="https://terratakeoff.com/assets/og-en.png?v=1.24">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f7f3">
+<link rel="icon" href="assets/icon.svg?v=1.23" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png?v=1.23">
+<link rel="preload" href="assets/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css?v=1.27.0">
+</head>
+<body>
+<a class="sr" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+  <a class="logo" href="/"><img src="assets/icon.svg?v=1.23" alt="" width="30" height="30"><b>TERRA<i>TAKEOFF</i></b></a>
+  <nav class="nav" aria-label="Main">
+    <a class="hide-sm" href="/#pricing">Pricing</a>
+    <a href="/app/">Sign in</a>
+    <a class="lang" href="/es/" hreflang="es" lang="es" data-setlang="es">Español</a>
+    <a class="btn sm hide-sm" href="/app/?signup=1">Start free trial</a>
+  </nav>
+</div></header>
+<main id="main" class="doc">
+<h1>Privacy Policy</h1>
+<p class="upd">Last updated: November 10, 2026</p>
+
+
+<p>This policy explains what information TerraTakeoff collects, how we use it, and the choices you have. "We" means <span data-co>TerraTakeoff</span>.</p>
+
+<h2>What we collect</h2>
+<ul>
+<li><b>Account details:</b> your email address and password. Passwords are stored scrambled (hashed), so nobody, including us, can read them. If you sign in with Google, we receive your name, email address and profile picture from Google, never your Google password.</li>
+<li><b>Supplier quotes and comparisons:</b> the quotation files you upload (PDF, Excel or CSV), the text read from them in your browser, what the AI reads from them (suppliers, items, quantities, prices, exclusions), your corrections, comparisons and their saved versions, value engineering, pricing profiles, report templates and company branding (such as a logo). Supplier quotes can contain the supplier's business contact details and prices.</li>
+<li><b>Team information:</b> if you're on a team, your membership and role, invitations (the invited email address), and an activity log of actions such as uploads, changes, exports and role changes, with who did them and when.</li>
+<li><b>Usage records:</b> how many AI comparisons and document credits your team uses, the size of AI requests (counted in tokens) and their estimated cost, failed processing, and storage used — to apply your plan's allowances and keep the Service running.</li>
+<li><b>Your content:</b> the plan PDFs you upload and your projects, measurements, names and notes.</li>
+<li><b>Upload records:</b> for every plan you upload, the time, the file size, a digital fingerprint of the file (SHA-256) and the IP address it came from, linked to your account.</li>
+<li><b>Billing details:</b> your plan, its status and a customer number from Stripe. Stripe collects your card details directly; we never see or store your card number.</li>
+<li><b>Technical information:</b> IP address, browser type and request logs kept by our hosting providers for security and troubleshooting.</li>
+<li><b>Your agreement:</b> which version of the Terms you accepted, the boxes you ticked and when, as a record of our agreement.</li>
+<li><b>Map searches:</b> the addresses you type in the map search are sent to Esri to find them (or, if Esri isn't set up, to Photon, a free OpenStreetMap search by Komoot).</li>
+<li><b>On your device:</b> your language, units, theme, last map position and a backup copy of unsaved work are kept in your browser's local storage. We don't use advertising or tracking cookies.</li>
+</ul>
+
+<h2>AI processing of supplier quotes</h2>
+<p>When you upload a supplier quote, the text of the document is sent to Cloudflare Workers AI, which runs an open AI model (currently Meta's Llama 3.3, run by Cloudflare — Meta doesn't receive your documents) to read the lines into a table. Pages without text (scans or photos) are sent as pictures to a vision model run by Cloudflare (currently Meta's Llama 4 Scout) that writes down their text. Spreadsheets whose columns we recognize are read without AI. To line up the same items across suppliers, the item descriptions (not prices) may also be sent to the AI. We don't use your documents to train AI models. Cloudflare's Workers AI terms say it doesn't keep the documents or results after processing a request and doesn't use them to train AI models. The AI's output is checked by our software, and you can review and correct it.</p>
+<p>To avoid reading — and charging credits for — the same document twice, we keep a fingerprint (SHA-256) of each quote file within your team's account. Documents and results are never shared between different companies.</p>
+
+<h2>How we use it</h2>
+<ul>
+<li>To run TerraTakeoff: sign you in, save and open your projects, show maps, read and compare supplier quotes, and let teammates work together.</li>
+<li>To apply your plan's allowances and limits, and to understand the cost of running the AI features (in totals, not by reading your documents).</li>
+<li>To bill you and manage your subscription.</li>
+<li>To send account emails such as confirmations, password resets and billing notices. We don't send marketing emails unless you agree to them.</li>
+<li>To keep the Service secure and fix problems, including checking uploads and investigating harmful or infringing files.</li>
+</ul>
+<p>We don't sell your personal information, and we don't share it for advertising. We don't use advertising trackers or pixels, session-recording tools, or chat tools that record what you type or how you move around the site.</p>
+
+<h2>Who we share it with</h2>
+<p>Companies that process data for us under contract:</p>
+<ul>
+<li>Cloudflare: website hosting and delivery, accounts and database (D1), storage of your plan files and supplier quote documents (R2), AI reading of supplier quotes (Workers AI), and the security check on the sign-in screen (Turnstile, if turned on). Your stored files and database are kept in Cloudflare's Eastern North America region; AI reading runs on Cloudflare's network, which may process a request in another country.</li>
+<li>Stripe: payments and billing.</li>
+<li>Esri: maps, satellite imagery and address search. If Esri's service isn't set up or available, the app uses free public services instead: Photon (by Komoot, based on OpenStreetMap) for address search, and US government imagery (USGS The National Map, New York State orthoimagery).</li>
+<li>Resend: sending account emails, such as confirmations, password resets and team invitations.</li>
+<li>Google: only if you choose "Continue with Google" to sign in.</li>
+<li>cdnjs, jsDelivr and unpkg: deliver parts of the app's code to your browser and see your IP address when they do.</li>
+</ul>
+<p>Inside your team: your name/email, role and activity are visible to the team's owner and admins, and what you add to shared projects and the team's comparisons is visible to your teammates. Reports you download and send are shared by you.</p>
+<p>We may also disclose information when the law requires it, to protect our rights or our users' safety, or as part of a sale or merger of
+the business, in which case we'll tell you.</p>
+
+<h2>How long we keep it</h2>
+<p>While your subscription is active. If you don't subscribe, each free trial project and its plans are deleted 3 months after the project was created. When a subscription ends (monthly or yearly), they are kept for 6 months after the paid period ends and then permanently deleted (from backups within 30 more days). When you delete a project or remove a plan, its files are deleted from our servers right away. If you delete your account in Settings, it is deleted right away and your plan files leave our storage within 2 days. If you ask us by email to delete your account, we delete your content within 30 days and from backups within 60 days.
+Supplier quote documents, comparisons and their saved versions follow the same rules as projects (kept while the plan is active; for the free trial, deleted 3 months after they were added; after a subscription ends, deleted 6 months after the paid period). Usage records are kept for about 13 months and team activity logs for 24 months.
+Upload records are kept for 12 months, even if the project or account is deleted, and then deleted. Billing records are kept as long as tax law requires. So that each person gets one free trial, we keep a one-way code made from your email address
+(not the address itself) even after the account is closed.</p>
+
+<h2>Security</h2>
+<p>Data is encrypted in transit (HTTPS). Your projects, plans and quote documents are stored so that only your account — or, for team content, your team — can open them; every request is checked by our servers, and one company can never see another company's documents. Uploads are checked to make sure they are real PDF plans, and plan files are delivered in a way that keeps them from running as web pages. No system is perfectly
+secure, so please use a strong password that you don't use anywhere else.</p>
+
+<h2>Your choices</h2>
+<p>You can see and edit your projects and comparisons in the app, download your reports and marked-up PDFs, delete quote documents, leave a team, and close your account. Team owners and admins can delete the team's quote documents and comparisons and remove teammates. To get a copy of your
+data, correct it or delete it, email us. If you live in a state that gives you extra privacy rights, such as California, we honor them.</p>
+
+<h2>Children</h2>
+<p>TerraTakeoff is for adults using it for work. It isn't meant for anyone under 18, and we don't knowingly collect children's information.</p>
+
+<h2>Changes</h2>
+<p>We'll post updates on this page and change the date at the top. If a change is significant, we'll email you.</p>
+
+<h2>Contact</h2>
+<p>Privacy questions or requests: <a data-email href="mailto:support@terratakeoff.com">support@terratakeoff.com</a>.</p>
+
+</main>
+<footer><div class="wrap">
+  <span class="co">© <span data-year>2026</span> <span data-co>TerraTakeoff</span> · <span data-rights>All rights reserved</span></span>
+  <span class="made"><svg class="flag" viewBox="0 0 19 10" aria-hidden="true"><rect width="19" height="10" fill="#b22234"/><path d="M0 1.15h19M0 2.69h19M0 4.23h19M0 5.77h19M0 7.31h19M0 8.85h19" stroke="#fff" stroke-width=".77"/><rect width="7.6" height="5.38" fill="#3c3b6e"/></svg>Made in the USA</span>
+  <a href="/terms.html">Terms</a>
+  <a href="/privacy.html">Privacy</a>
+  <a href="/refund.html">Refunds</a>
+  <a href="/faq.html">FAQ</a>
+  <a href="/whats-new.html">What's new</a>
+  <a data-email href="mailto:support@terratakeoff.com">Contact</a>
+  <a data-social="instagram" href="#" hidden>Instagram</a>
+  <a data-social="tiktok" href="#" hidden>TikTok</a>
+</div></footer>
+<script src="/config.js?v=1.20.0"></script>
+<script src="assets/site.js?v=1.20.0"></script>
+
+</body>
+</html>
