@@ -123,3 +123,60 @@ details.eCard summary{cursor:pointer;}
 }
 
 #estPanel [hidden]{display:none !important}
+/* 3.15 — two screens: Price (one row per work) and Proposal */
+#estPanel .eTabs{border:0; padding:0; background:none; margin-left:8px;}
+#estPanel .eHead{padding:8px 14px;}
+.eProj{color:var(--dim); font-size:12px; font-weight:600; max-width:38vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.sp{flex:1;}
+.pTop{display:flex; align-items:center; gap:22px; flex-wrap:wrap; background:var(--solid); border:1.5px solid var(--amber); border-radius:14px; padding:14px 18px; margin-bottom:12px;}
+.pTop > div:first-child{flex:1; min-width:240px;}
+.pLbl{display:block; font-size:12px; font-weight:700; color:var(--dim);}
+.pBig{display:block; font-size:32px; line-height:1.15; font-weight:800; color:var(--amber); font-variant-numeric:tabular-nums;}
+.pSub{font-size:13px; color:var(--dim); margin-top:3px;} .pSub b{color:var(--ink);} .pBad, .pBad b{color:#c0392b !important;}
+.pProfit{display:flex; flex-direction:column; gap:3px; font-size:12px; font-weight:700; color:var(--dim);}
+#estPanel .pProfit input{width:62px; text-align:right; font-size:16px; font-weight:700; margin-right:4px;}
+.pList{background:var(--solid); border:1px solid var(--hair); border-radius:14px; overflow:hidden;}
+.pWork + .pWork{border-top:1px solid var(--hair);}
+.pWork.open{background:var(--panel2);}
+.pRow{display:flex; align-items:center; gap:14px; padding:9px 16px 9px 6px;}
+.pName{flex:1; min-width:0; display:flex; align-items:center; gap:10px; border:0; background:none; color:var(--ink); font:inherit; text-align:left; cursor:pointer; padding:5px 10px; border-radius:10px;}
+.pName:hover{background:var(--panel2);} .pName > span:nth-child(2){min-width:0; flex:1;}
+.pName b{display:block; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.pName small{font-size:12.5px; color:var(--dim);} .pName u{margin-left:6px; color:var(--faint); text-underline-offset:2px;} .pName:hover u{color:var(--amber);} .pIco{font-size:22px; flex:none;}
+.pTag{font-style:normal; font-size:10.5px; font-weight:700; border-radius:999px; padding:1px 7px; margin-left:5px; border:1px solid var(--amber); color:var(--amber);}
+.pTag.warn{border-color:#b86e00; color:#b86e00;}
+.pUnit, .pTotal{white-space:nowrap; font-size:13px; color:var(--dim); font-variant-numeric:tabular-nums;}
+.pUnit{width:150px;} .pTotal{width:132px; text-align:right; color:var(--ink); font-weight:700;}
+#estPanel .pUnit input{width:82px; text-align:right; font-size:15px; font-weight:700; margin-left:3px;}
+#estPanel .pTotal input{width:112px; padding-left:2px; text-align:right; font-size:15px; font-weight:700; margin-left:3px; border-color:transparent; background:transparent;}
+#estPanel .pTotal input:hover, #estPanel .pTotal input:focus{border-color:var(--line); background:var(--solid);}
+#estPanel .noprice .pUnit input, #estPanel .noprice .pTotal input{border-color:#b86e00; background:var(--solid);}
+#estPanel .pKind{font-weight:700; border-color:var(--amber);}
+.pIn{padding:2px 16px 14px 50px;} .pInTop{gap:12px; margin-bottom:8px;}
+.pInTop label{display:flex; flex-direction:column; gap:2px; font-size:11.5px; font-weight:600; color:var(--dim);}
+.pItem{display:grid; grid-template-columns:minmax(140px, 1fr) 230px 100px 26px; gap:10px; align-items:center; padding:4px 0; border-top:1px solid var(--hair);}
+#estPanel .pDesc{border-color:transparent; background:transparent; width:100%;} #estPanel .pDesc:hover, #estPanel .pDesc:focus{border-color:var(--line); background:var(--solid);}
+.pCalc{text-align:right; color:var(--dim); font-variant-numeric:tabular-nums;} .pItem b{text-align:right; font-variant-numeric:tabular-nums;}
+#estPanel .pItem input.num{width:72px; text-align:right;}
+.pItem .x{border:0; background:none; color:var(--faint); cursor:pointer; font-size:14px;} .pItem .x:hover{color:#c0392b;}
+.pInFoot{margin-top:10px;}
+.pNote{background:var(--solid); border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin-bottom:12px; font-size:13px; line-height:1.5;}
+.pNote.warn{border-color:#b86e00;} .pNote.ok{border-color:var(--amber);} .pNote .btn{margin-left:8px;}
+.pLoose{display:grid; grid-template-columns:minmax(0, 460px); gap:6px; margin-top:8px;}
+.pLoose label{display:flex; align-items:center; justify-content:space-between; gap:10px;}
+.pEmpty{text-align:center; padding:46px 20px; background:var(--solid); border:1px dashed var(--line); border-radius:14px;} .pEmpty b{font-size:16px;} .pEmpty p{color:var(--dim);}
+.pFoot{margin:12px 0 18px;}
+.pNums{display:flex; gap:28px; flex-wrap:wrap; margin-top:12px;} .pNums .eGrid{flex:1; min-width:280px; align-content:start;}
+.pLinks{display:flex; gap:18px; flex-wrap:wrap; margin:4px 0 30px;} .pLinks button{border:0; background:none; color:var(--dim); font:inherit; font-weight:600; text-decoration:underline; text-underline-offset:3px; cursor:pointer; padding:4px 0;} .pLinks button:hover{color:var(--ink);}
+.g2{grid-template-columns:1fr 1fr;} .g3{grid-template-columns:1fr 1fr 1fr;} .wide{grid-column:1 / -1;}
+#eTxt .eF{margin-top:9px;} .eBack .eF{margin-top:10px;}
+.pSeg{display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden;}
+.pSeg button{flex:1; border:0; background:none; color:var(--dim); font:inherit; font-weight:700; padding:8px 6px; cursor:pointer;} .pSeg button + button{border-left:1px solid var(--line);} .pSeg button.on{background:var(--amber); color:var(--onacc);}
+.pSend{margin-bottom:10px;} .pSendT{font-size:22px; font-weight:800; color:var(--amber); font-variant-numeric:tabular-nums;}
+@supports (field-sizing:content){ #estPanel .pTotal input{field-sizing:content; width:auto; min-width:44px; max-width:130px;} }
+@media (max-width:700px){
+  #estPanel .eBody{padding:10px;} .eProj{display:none;} .pBig{font-size:27px;} .pTop{gap:12px; padding:12px 14px;}
+  #estPanel input, #estPanel select, #estPanel textarea, .eBack input, .eBack select{font-size:16px;}
+  .pRow{flex-wrap:wrap; gap:4px 8px; padding:8px 10px 10px 2px;} .pName{flex-basis:100%;} .pUnit{width:auto; flex:1; padding-left:44px;} .pTotal{width:auto;} #estPanel .pKind{margin-left:44px;}
+  .pIn{padding:2px 10px 12px;} .pItem{grid-template-columns:1fr auto 24px; } .pItem .pDesc{grid-column:1 / 3;} .pItem .x{grid-column:3; grid-row:1;} .pCalc{grid-column:1; text-align:left; padding-left:8px;}
+}
