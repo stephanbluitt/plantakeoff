@@ -18,7 +18,7 @@
 <link rel="dns-prefetch" href="https://photon.komoot.io">
 <link rel="dns-prefetch" href="https://nominatim.openstreetmap.org">
 <link rel="stylesheet" href="quotes.css?v=3.11.0">
-<link rel="stylesheet" href="estimator.css?v=3.15.2">
+<link rel="stylesheet" href="estimator.css?v=3.15.3">
 <script src="plans.js?v=3.11.0"></script>
 <script src="pt-quotes-host.js?v=3.11.0"></script>
 <script type="module" src="quotes.js?v=3.11.0"></script>
@@ -690,7 +690,7 @@
 <div id="topbar">
   <button id="appMenuBtn" data-pop="project" title="Project menu" aria-label="Project menu">
     <svg class="ham" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
-    PLAN<span>TAKEOFF</span> <em>3.15.2</em> <span class="chev">▾</span>
+    PLAN<span>TAKEOFF</span> <em>3.15.3</em> <span class="chev">▾</span>
   </button>
   <input type="text" id="projTitle" placeholder="Untitled project" title="Project name — used when saving and in reports">
   <button id="saveState" class="saveState" hidden></button>
@@ -8351,6 +8351,6 @@ document.addEventListener("mousedown", e => { if(e.button===0 && e.target.closes
 // 📑 Quotes — the TerraTakeoff quote comparison (quotes.js), connected with a code from your TerraTakeoff account (pt-quotes-host.js)
 document.getElementById("tbQuotes").onclick = () => { if(window.ttQuotes) window.ttQuotes.open(); else toast("Loading…"); };
 </script>
-<script src="estimator.js?v=3.15.2"></script>
+<script src="estimator.js?v=3.15.3"></script>
 </body>
 </html>

@@ -151,7 +151,7 @@ function cleanPrice(p){
   p = p || {};
   const s = (v, n) => String(v==null ? "" : v).slice(0, n||300);
   return {line_id:s(p.line_id, 40), retailer:s(p.retailer, 80), product:s(p.product, 300), url:safeUrl(p.url), price:num(p.price), price_unit:s(p.price_unit, 60),
-    price_per_line_unit:num(p.price_per_line_unit), line_unit:s(p.line_unit, 20), conversion:s(p.conversion, 400), store:s(p.store, 200), checked:s(p.checked, 40), note:s(p.note, 400)};
+    pack_size:Math.max(0, num(p.pack_size)), pack_unit:s(p.pack_unit, 20), store:s(p.store, 200), checked:s(p.checked, 40), note:s(p.note, 400)};
 }
 function cleanPermits(p){
   const s = (v, n) => String(v==null ? "" : v).slice(0, n||1500);
@@ -1144,25 +1144,108 @@ const STORE_SEARCH = {
 };
 const gsearch = q => "https://www.google.com/search?q="+encodeURIComponent(q);
 function storeLink(store, q, zip){ const f = STORE_SEARCH[store]; return f ? f(q) : gsearch(q+" "+(store && !/local/i.test(store) ? store+" " : "supply yard ")+"near "+(zip||"")); }
+// ---- the arithmetic is the app's, never the AI's: shelf price ÷ what one package holds, in the line's unit
+const UNIT_FAMILY = {CF:["v", 1], CY:["v", 27], GAL:["v", 0.133681], QT:["v", 0.03342], SF:["a", 1], SY:["a", 9], AC:["a", 43560], MSF:["a", 1000],
+  LF:["l", 1], IN:["l", 1/12], YD:["l", 3], LB:["w", 1], OZ:["w", 1/16], TON:["w", 2000], KG:["w", 2.20462], EA:["n", 1], DZ:["n", 12], PR:["n", 2]};
+const UNIT_WORDS = [[/^(cu(bic)? ?(ft|feet|foot)|cf|ft3|ft³)$/, "CF"], [/^(cu(bic)? ?(yds?|yards?)|cy|yd3|yd³)$/, "CY"], [/^(gal|gallons?)$/, "GAL"], [/^(qts?|quarts?)$/, "QT"],
+  [/^(sq(uare)? ?(ft|feet|foot)|sf|sqft|ft2|ft²)$/, "SF"], [/^(sq(uare)? ?(yds?|yards?)|sy|yd2|yd²)$/, "SY"], [/^(ac|acres?)$/, "AC"], [/^msf$/, "MSF"],
+  [/^(lf|ft|feet|foot|lin(ear|eal)? ?(ft|feet|foot)|')$/, "LF"], [/^(in|inch|inches|")$/, "IN"], [/^(yds?|yards?)$/, "YD"], [/^(lbs?|pounds?|#)$/, "LB"], [/^(oz|ounces?)$/, "OZ"],
+  [/^(tons?|tn)$/, "TON"], [/^(kgs?)$/, "KG"], [/^(ea|each|pcs?|pieces?|units?|count|ct|plants?|trees?|shrubs?|items?)$/, "EA"], [/^(dz|dozens?)$/, "DZ"], [/^(pr|pairs?)$/, "PR"]];
+function unitCode(u){ const t = String(u||"").toLowerCase().replace(/[.\-]/g, " ").replace(/\s+/g, " ").trim(); const hit = UNIT_WORDS.find(([rx]) => rx.test(t)); return hit ? hit[1] : ""; }
+// pounds in a cubic foot, only to go between weight and volume (gravel sold by the ton for a line in CY)
+const LB_PER_CF = [[/concrete|cement|mortar/i, 133], [/gravel|stone|aggregate|crushed|rock|sand|qp|item 4/i, 100], [/topsoil|top soil|soil|fill|loam/i, 80], [/compost|manure|peat/i, 45]];
+// → {per, holds (line units in one package), text} or null when the package can't be turned into the line's unit
+function pricePer(p, l){
+  let lu = unitCode(lineUnit(l)), pu = unitCode(p.pack_unit), size = p.pack_size, how = "";
+  if(!(p.price > 0) || !lu) return null;
+  if(lu==="YD") lu = "CY";
+  const name = String(p.product||""), [lf, lk] = UNIT_FAMILY[lu];
+  // the size printed in the product's name wins over the size the AI wrote
+  const printed = [...name.matchAll(/(\d+(?:\.\d+)?)[\s-]*(cu(?:bic)?\.?[\s-]*(?:ft|feet|foot|yds?|yards?)|sq(?:uare)?\.?[\s-]*(?:ft|feet|foot))\b/gi)].map(m => [+m[1], unitCode(m[2])]).find(([n, u]) => n > 0 && u && UNIT_FAMILY[u][0]===lf);
+  const each = /^(ea|each|pc|piece|paver|block|brick|slab|stone|unit|sheet|panel)s?$/i.test(p.price_unit.trim());
+  const dims = lf==="a" && each && name.match(/(\d+(?:\.\d+)?)[\s-]*(in\.?|"|ft\.?|')?\s*[x×]\s*(\d+(?:\.\d+)?)[\s-]*(in\.?|"|ft\.?|')?/i);
+  if(printed && !(pu && UNIT_FAMILY[pu][0]===lf && Math.abs(size*UNIT_FAMILY[pu][1] - printed[0]*UNIT_FAMILY[printed[1]][1]) < 0.02*printed[0]*UNIT_FAMILY[printed[1]][1])){ size = printed[0]; pu = printed[1]; }
+  else if(!printed && dims){ const ft = u => /^(ft|')/i.test(u||"") ? 1 : 1/12; size = +(dims[1]*ft(dims[2]||dims[4])*dims[3]*ft(dims[4]||dims[2])).toFixed(4); pu = "SF"; }
+  if(!pu || !(size > 0)) return null;
+  const [pf, pk] = UNIT_FAMILY[pu];
+  let holds = 0;
+  if(pf===lf) holds = size*pk/lk;
+  else if((pf==="w" && lf==="v") || (pf==="v" && lf==="w")){
+    const d = LB_PER_CF.find(([rx]) => rx.test(name+" "+l.desc)); if(!d) return null;
+    holds = pf==="w" ? size*pk/d[1]/lk : size*pk*d[1]/lk; how = " (about "+nfmt(d[1]*27/2000, 2)+" tons per CY)";
+  }
+  if(!(holds > 0)) return null;
+  const per = p.price/holds, n = v => nfmt(v, v < 1 ? 3 : 2);
+  return {per:per < 1 ? Math.round(per*1000)/1000 : r2(per), holds, text:money(p.price)+" ÷ "+n(size)+" "+pu+(Math.abs(holds - size) > 1e-9 ? " = "+n(holds)+" "+lu : "")+how};
+}
+// only what a store can sell: a line with labor, machine or subcontract cost and no material isn't a product
+const NOT_SOLD = /\((labor|mano de obra)\)|^labou?r\b/i, WORK_WORDS = /\b(labou?r|install(ation)?|spread|dig|excavat\w*|mobiliz\w*|haul\w*|disposal|dumpster|clean ?up|rental|permits?|skid steer|mano de obra)\b/i;
+function storeSells(l){
+  if(!l.desc || NOT_SOLD.test(l.desc) || /^(ls|hrs?|hours?|days?|wks?|mo|trips?|loads?)$/i.test(lineUnit(l).trim())) return false;
+  if(l.mat > 0) return true;
+  return !(l.hrs > 0 || l.equip > 0 || l.sub > 0 || WORK_WORDS.test(l.desc));
+}
+const PRICE_SYSTEM = `You know typical shelf prices of construction and landscape materials at US stores. For each numbered estimate line, give one product that matches it at one or two of the given stores.
+
+Answer with plain lines only, fields separated by " | ", nothing before or after:
+PRICE | line number | store | product as the store lists it, with its size | short search phrase for that store's website | price of ONE package in dollars | what is sold (bag, roll, pallet, each, cubic yard, ton) | how much ONE package holds or covers, number only | its unit
+SKIP | line number | reason of at most 8 words
+
+Rules:
+- Never convert the price to the line's unit and never do any arithmetic: the app does it. Give the package's own price and size.
+- Each line says which size to give. Stores sell materials by the bag, roll, pallet or piece: that is what you price, and it is never a reason to SKIP.
+- Don't adjust, round up or blend a price. A bag has the bag's price. Only a supply yard sells by the cubic yard or ton.
+- Realistic middle prices for the region. Use SKIP only when the line is work, a machine, a rental or a service, or when the words don't say what material it is.
+
+Example for "1 | Mulch 3in | cubic feet in one package", "2 | Edging | feet of one piece", "3 | Sod | square feet one package covers" and "4 | Install edging | feet of one piece":
+PRICE | 1 | Home Depot | Brown Mulch 2 cu. ft. bag | brown mulch 2 cu ft | 3.97 | bag | 2 | cu ft
+PRICE | 1 | Local supply yards & nurseries | Bulk brown mulch | bulk mulch delivery | 42 | cubic yard | 1 | CY
+PRICE | 2 | Lowe's | Aluminum Landscape Edging 8 ft. | aluminum landscape edging | 18.98 | each | 8 | ft
+PRICE | 3 | Lowe's | Fescue Sod, 500 sq. ft. pallet | fescue sod pallet | 380 | pallet | 500 | sq ft
+SKIP | 4 | labor, not a store product`;
+const SIZE_ASK = {v:"cubic feet in one package (cubic yards when sold in bulk)", a:"square feet one package covers", l:"feet of one piece or roll", w:"pounds in one package", n:"how many of these one package gives (1 when sold each)"};
+function readPriceLines(text, lines, stores){
+  const D = {results:[], notes:[]}, plain = t => String(t||"").toLowerCase().replace(/^the /, "").replace(/[^a-z]/g, "");
+  let read = 0;
+  for(const raw of String(text||"").split(/\r?\n/)){
+    const f = raw.replace(/^[\s\-*`]+/, "").split("|").map(x => x.trim()), k = f[0].toUpperCase();
+    if(k!=="PRICE" && k!=="SKIP") continue;
+    read++;
+    const l = lines[parseInt(f[1], 10) - 1]; if(!l) continue;
+    if(k==="SKIP"){ D.notes.push(dShow(l.desc)+": "+(f[2] || "no price")); continue; }
+    const st = stores.find(x => plain(x)===plain(f[2])) || stores.find(x => plain(f[2]).length > 3 && plain(x).startsWith(plain(f[2]).slice(0, 5)));
+    const price = parseFloat(String(f[5]||"").replace(/[$,\s]/g, "")), size = String(f[7]||"").replace(/,/g, "").match(/^\D*?(\d+(?:\.\d+)?)\s*(.*)$/);
+    if(!st || !f[3] || !(price > 0) || /\b(labou?r|rental|installation|service)\b/i.test(f[3])) continue;
+    D.results.push(cleanPrice({line_id:l.id, retailer:st, product:f[3], price, price_unit:f[6], pack_size:size ? +size[1] : 0, pack_unit:unitCode(f[8]) || unitCode(size && size[2]),
+      url:storeLink(st, String(f[4] || f[3]).slice(0, 120), EST.job.zip), note:"typical price — check it"}));
+  }
+  for(const l of lines) if(read && !D.results.some(p => p.line_id===l.id) && !D.notes.some(t => t.startsWith(dShow(l.desc)+":"))) D.notes.push(dShow(l.desc));
+  if(!read) throw new Error("The AI's answer couldn't be read — try again.");
+  return D;
+}
 const RETAILERS = ["Home Depot", "Lowe's", "Menards", "Ace Hardware", "Tractor Supply", "Walmart", "SiteOne Landscape Supply", "Local supply yards & nurseries"];
 function renderPrices(){
-  const P = EST.prices, matLines = EST.lines.filter(l => l.desc);
+  const P = EST.prices, matLines = EST.lines.filter(storeSells), leftOut = EST.lines.filter(l => l.desc).length - matLines.length;
   const res = P.results || [];
   let rows = "";
   for(const p of res){
-    const l = lineById(p.line_id);
+    const l = lineById(p.line_id), c = l && pricePer(p, l), sold = p.price_unit.trim();
+    const packs = c && !/^(cy|sf|lf|lb|ton|cubic yards?|yards?|tons?|square (foot|feet)|(linear )?(foot|feet)|pounds?)$/i.test(sold) && !(sold && c.holds===1) ? Math.ceil(lineQty(l)/c.holds - 1e-6) : 0;
+    const tips = c ? [packs > 0 ? "about "+nfmt(packs, 0)+" "+(!sold ? "packages" : /^(each|ea|pc|piece)s?$/i.test(sold) ? "pieces" : packs===1 || /s$/i.test(sold) ? sold : sold+(/(x|ch|sh)$/i.test(sold) ? "es" : "s"))+" for this line" : "", packs > 30 && /bag/i.test(sold) && /^(cy|ton)$/i.test(lineUnit(l)) ? "that many bags: ask a supply yard for a bulk price" : "",
+      l.mat > 0 && (c.per > l.mat*2.5 || c.per < l.mat/2.5) ? "very different from the "+money(l.mat)+" in your estimate — check it" : ""].filter(Boolean) : [];
     rows += `<tr><td${l ? " data-nt" : ""}>${esc(l ? dShow(l.desc) : "(line removed)")}</td><td>${esc(p.retailer)}${p.store ? '<div class="eSrc">'+esc(p.store)+'</div>' : ""}</td>
       <td><span data-nt>${esc(p.product)}</span> · ${link(p.url, "check price ↗")}<div class="eSrc">${esc(p.note)}</div></td>
       <td class="n">${p.price ? money(p.price) : "—"}<div class="eSrc">${esc(p.price_unit)}</div></td>
-      <td class="n">${p.price_per_line_unit ? "<b>"+money(p.price_per_line_unit)+"</b> / "+esc(p.line_unit || (l ? lineUnit(l) : "")) : "—"}<div class="eSrc" title="${esc(p.conversion)}">${esc(p.conversion.slice(0, 80))}</div></td>
-      <td>${l && p.price_per_line_unit ? '<button class="btn" data-use="'+esc(p.line_id)+'" data-pr="'+p.price_per_line_unit+'" data-u="'+esc(p.url)+'" data-r="'+esc(p.retailer)+'">Use</button>' : ""}</td></tr>`;
+      <td class="n">${c ? "<b>"+(c.per < 1 ? "$"+c.per.toFixed(3).replace(/0$/, "") : money(c.per))+"</b> / "+esc(lineUnit(l)) : "—"}<div class="eSrc">${esc(c ? c.text : p.price ? "can't be turned into "+(l ? lineUnit(l) : "the line's unit")+" — check the size" : "")}</div>${tips.map(t => '<div class="eSrc">'+esc(t)+'</div>').join("")}</td>
+      <td>${c ? '<button class="btn" data-use="'+esc(p.line_id)+'" data-pr="'+c.per+'" data-u="'+esc(p.url)+'" data-r="'+esc(p.retailer)+'">Use</button>' : ""}</td></tr>`;
   }
   $("eMain").innerHTML = jobCard() + `<div class="eCard"><h3>🏷️ Local material prices</h3>
-    <p class="eD">${aiOn() ? "The AI gives the typical price at the stores you pick, near the job's zip code, for the materials in your estimate — converted to the line's unit (e.g. $ per bag → $ per CY). These are estimates: each one has a link that opens that store's own search for the product, so you can check today's price before you bid." : "Pick your stores: each material gets a link that opens that store's own search, so you see today's price and type it into the estimate."}</p>
+    <p class="eD">${aiOn() ? "The AI gives the typical price at the stores you pick, near the job's zip code, for the materials in your estimate, and the app converts it to the line's unit (e.g. $ per bag → $ per CY) and shows the math. The AI can't see today's prices, so these are estimates: each one has a link that opens that store's own search for the product, so you can check today's price before you bid." : "Pick your stores: each material gets a link that opens that store's own search, so you see today's price and type it into the estimate."}</p>
     <div class="eRow" id="eRet">${RETAILERS.map(r => '<label class="eRow" style="gap:4px"><input type="checkbox" value="'+esc(r)+'"'+(P.retailers.includes(r) ? " checked" : "")+'> '+esc(r)+'</label>').join("")}</div>
-    <div class="eRow" style="margin-top:10px"><span class="eD" style="margin:0">${matLines.length ? "Lines to price:" : "Add estimate lines first."}</span>
+    <div class="eRow" style="margin-top:10px"><span class="eD" style="margin:0">${matLines.length ? "Lines to price:" : leftOut ? "No materials in the estimate yet." : "Add estimate lines first."}</span>
       ${matLines.length ? '<select id="ePrLines" multiple size="'+Math.min(6, matLines.length)+'" style="min-width:260px">'+matLines.map(l => '<option value="'+esc(l.id)+'" selected>'+esc(dShow(l.desc)+" ("+lineUnit(l)+")")+'</option>').join("")+'</select>' : ""}
       <button class="btn primary" id="ePrGo" ${matLines.length ? "" : "disabled"}>${aiOn() ? "🔎 Get local prices" : "🔗 Get the store links"}</button></div>
+    ${leftOut ? '<p class="eSrc" style="margin:6px 0 0">'+(leftOut===1 ? "1 line isn't listed" : leftOut+" lines aren't listed")+": labor, machines and services aren't sold in stores.</p>" : ""}
     <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div>
     ${res.length ? `<p class="eD" style="margin-top:10px">${res.some(p => p.price > 0) ? "AI estimates" : "Store links"} from ${esc(P.at)} near ${esc([EST.job.city, EST.job.state, EST.job.zip].filter(Boolean).join(", "))}</p>
       <div class="eTableWrap"><table class="eTable"><thead><tr><th>Estimate line</th><th>Store</th><th>Product</th><th class="n">Typical price</th><th class="n">Per line unit</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -1173,7 +1256,7 @@ function renderPrices(){
   if($("ePrGo")) $("ePrGo").onclick = findPrices;
   $("eMain").querySelectorAll("[data-use]").forEach(b => b.onclick = () => {
     const l = lineById(b.dataset.use); if(!l) return;
-    l.mat = r2(num(b.dataset.pr)); l.src = "🏷️ "+b.dataset.r+" typical price (AI estimate), "+P.at+(b.dataset.u ? " — check: "+b.dataset.u : "");
+    l.mat = num(b.dataset.pr); l.src = "🏷️ "+b.dataset.r+" typical price (AI estimate), "+P.at+(b.dataset.u ? " — check: "+b.dataset.u : "");
     changed(); updHdr(); say("Material price set to "+money(l.mat)+" / "+lineUnit(l)+" for "+dShow(l.desc));
   });
 }
@@ -1182,32 +1265,27 @@ async function findPrices(){
   const J = EST.job;
   if(!J.zip && !J.city){ err.textContent = "Type the job's zip code (or city) first."; err.hidden = false; return; }
   const ids = $("ePrLines") ? [...$("ePrLines").selectedOptions].map(o => o.value) : [];
-  const lines = EST.lines.filter(l => ids.includes(l.id)).slice(0, 20);
+  const lines = EST.lines.filter(l => ids.includes(l.id) && storeSells(l)).slice(0, 20);
   if(!lines.length){ err.textContent = "Pick the lines to price."; err.hidden = false; return; }
   const stores = EST.prices.retailers.length ? EST.prices.retailers : ["Home Depot", "Lowe's"];
   if(!aiOn()){   // no AI: a link to each store's own search for each line, to look the price up
     const ok = new Set(lines.map(l => l.id));
-    const got = lines.flatMap(l => stores.map(st => cleanPrice({line_id:l.id, retailer:st, product:l.desc, price:0, price_per_line_unit:0, line_unit:lineUnit(l), price_unit:"", conversion:"", note:"open the link, then type the price in the estimate"})).map(c => (c.url = storeLink(c.retailer, c.product, J.zip), c)));
+    const got = lines.flatMap(l => stores.map(st => cleanPrice({line_id:l.id, retailer:st, product:l.desc, price:0, price_unit:"", note:"open the link, then type the price in the estimate"})).map(c => (c.url = storeLink(c.retailer, c.product, J.zip), c)));
     EST.prices.results = [...EST.prices.results.filter(p => !ok.has(p.line_id)), ...got]; EST.prices.sources = []; EST.prices.at = today();
     changed(); renderTab(); say("🔗 Store links ready", 6000); return;
   }
   const stop = busy($("eBusy"), "Getting typical prices near "+(J.zip || J.city)+" — under a minute");
   $("ePrGo").disabled = true;
   try{
-    const schema = S.obj({results:S.arr(S.obj({line_id:S.str, retailer:S.str, product:S.str, search:S.str, price:S.num, price_unit:S.str,
-      price_per_line_unit:S.num, line_unit:S.str, conversion:S.str, note:S.str})), notes:S.arr(S.str)});
-    const r = await askAI({maxTokens:8000, schema,
-      system:"You know typical retail prices of construction and landscape materials at US stores. For each estimate line give the typical shelf price of a product that matches it at 1–3 of the given stores (different stores when possible), for the job's area. Give the product as a store would list it (size, type, brand if usual) and a short search phrase a person would type in that store's website to find it. Convert each price to the estimate line's unit and say how (for example a 2 cu ft bag at $4.48 → $60.48 per CY since 13.5 bags make a CY). Use realistic middle prices for the region, never inflated. These are estimates the contractor will check, so if you don't know a price, leave that line out and say so in notes.",
-      content:[{type:"text", text:"Job zip code: "+(J.zip||"?")+" · "+[J.city, J.state].filter(Boolean).join(", ")+"\nStores: "+stores.join(", ")+"\nToday: "+today()+
-        "\n\nEstimate lines (id | description | unit | notes):\n"+lines.map(l => l.id+" | "+l.desc+" | "+lineUnit(l)+" | "+(l.note||"").slice(0, 200)).join("\n")}]});
-    const d = parseJSON(r.text), ok = new Set(lines.map(l => l.id));
-    const got = (d.results || []).map(x => { const c = cleanPrice(x); c.url = storeLink(c.retailer, String(x.search || c.product || "").slice(0, 120), J.zip); c.note = c.note || "typical price — check it"; return c; })
-      .filter(p => ok.has(p.line_id) && (p.price > 0 || p.price_per_line_unit > 0));
+    const r = await askAI({maxTokens:4000, system:PRICE_SYSTEM,
+      content:[{type:"text", text:"Job zip code: "+(J.zip||"?")+" · "+[J.city, J.state].filter(Boolean).join(", ")+"\nStores: "+stores.join(", ")+
+        "\n\nEstimate lines (number | description | size to give | notes):\n"+lines.map((l, i) => (i+1)+" | "+l.desc.replace(/\|/g, "/")+" | "+(SIZE_ASK[(UNIT_FAMILY[unitCode(lineUnit(l))] || ["n"])[0]])+" | "+(l.note||"").replace(/[|\n]/g, " ").slice(0, 200)).join("\n")}]});
+    const d = readPriceLines(r.text, lines, stores), ok = new Set(lines.map(l => l.id)), got = d.results;
     EST.prices.results = [...EST.prices.results.filter(p => !ok.has(p.line_id)), ...got];
     EST.prices.sources = [];
     EST.prices.at = today();
     changed(); renderTab();
-    if(Array.isArray(d.notes) && d.notes.filter(Boolean).length){ const e2 = $("eErr"); e2.style.color = "var(--dim)"; e2.textContent = d.notes.filter(Boolean).join(" · "); e2.hidden = false; }
+    if(d.notes.length){ const e2 = $("eErr"); e2.style.color = "var(--dim)"; e2.textContent = "No price for — "+d.notes.join(" · "); e2.hidden = false; }
     say("🏷️ "+got.length+" typical prices — check one with its link, then press Use", 6000);
   }catch(e){ err.textContent = friendlyError(e); err.hidden = false; if($("ePrGo")) $("ePrGo").disabled = false; }
   finally{ stop(); }
@@ -1576,7 +1654,7 @@ const SCREEN_ES = {
   "Give the line a description first":"Primero ponle una descripción a la línea", "Every category already has a line":"Cada categoría ya tiene una línea", "Measure something first — each category becomes a line":"Mide algo primero — cada categoría se vuelve una línea",
   "📍 Job location":"📍 Lugar del trabajo", "Property address":"Dirección de la propiedad", "City":"Ciudad", "State":"Estado", "Zip code":"Código postal", "Zip":"Código postal",
   "🏷️ Local material prices":"🏷️ Precios locales de materiales", "Pick your stores: each material gets a link that opens that store's own search, so you see today's price and type it into the estimate.":"Elige tus tiendas: cada material recibe un enlace que abre el buscador de esa tienda, para que veas el precio de hoy y lo escribas en el presupuesto.",
-  "Local supply yards & nurseries":"Proveedores y viveros locales", "Lines to price:":"Líneas por cotizar:", "Add estimate lines first.":"Primero agrega líneas al presupuesto.", "🔗 Get the store links":"🔗 Buscar los enlaces", "Estimate line":"Línea del presupuesto", "Store":"Tienda", "Product":"Producto", "Typical price":"Precio típico", "Per line unit":"Por unidad de la línea", "check price ↗":"ver precio ↗", "(line removed)":"(línea quitada)",
+  "Local supply yards & nurseries":"Proveedores y viveros locales", "Lines to price:":"Líneas por cotizar:", "No materials in the estimate yet.":"Todavía no hay materiales en el presupuesto.", "Add estimate lines first.":"Primero agrega líneas al presupuesto.", "🔗 Get the store links":"🔗 Buscar los enlaces", "Estimate line":"Línea del presupuesto", "Store":"Tienda", "Product":"Producto", "Typical price":"Precio típico", "Per line unit":"Por unidad de la línea", "check price ↗":"ver precio ↗", "(line removed)":"(línea quitada)",
   "open the link, then type the price in the estimate":"abre el enlace y luego escribe el precio en el presupuesto", "Type the job's zip code (or city) first.":"Primero escribe el código postal (o la ciudad) del trabajo.", "Pick the lines to price.":"Elige las líneas por cotizar.", "🔗 Store links ready":"🔗 Enlaces listos",
   "🏛️ Permits for this job":"🏛️ Permisos para este trabajo", "Links to find the building department, its permit portal and the permits already on file for the property.":"Enlaces para encontrar el departamento de construcción, su portal de permisos y los permisos ya registrados de la propiedad.", "Rules change and depend on the details: confirm with the building department before you start work.":"Las reglas cambian y dependen de los detalles: confirma con el departamento de construcción antes de empezar.",
   "Work description (filled from the estimate — edit it)":"Descripción del trabajo (sale del presupuesto — edítala)", "🔗 Get the links":"🔗 Buscar los enlaces", "find their website ↗":"buscar su página ↗", "find the permit portal ↗":"buscar el portal de permisos ↗", "Permit history for the property":"Historial de permisos de la propiedad", "Most cities let you look up permits on file online or by a records request.":"La mayoría de las ciudades te deja consultar los permisos registrados en línea o con una solicitud.", "Find the permits on file ↗":"Buscar los permisos registrados ↗", "Use the links above to find what this job needs.":"Usa los enlaces de arriba para saber qué necesita este trabajo.", "Type the job's city and state (or zip code) first.":"Primero escribe la ciudad y el estado (o el código postal) del trabajo.",
@@ -1595,6 +1673,7 @@ const SCREEN_ES_RX = [
   [/^Costs you (\S+) with overhead(?: · you keep (\S+))?$/, (m, a, b) => "Te cuesta "+a+" con gastos generales"+(b ? " · te queda "+b : "")], [/^↺ Use (\S+) \(from the costs\)$/, "↺ Usar $1 (según los costos)"],
   [/^How much \((\w+)\)$/, "Cuánto ($1)"], [/^My takeoff: (.+)$/, "Lo medido: $1"], [/^Price to the customer for one (\w+)$/, "Precio al cliente por un $1"], [/^Labor \(([\d.,]+) h · ([\d.,]+) crew-days\)$/, "Mano de obra ($1 h · $2 días de cuadrilla)"],
   [/^⤓ (\d+) lines? from the takeoff — now add your prices$/, "⤓ $1 líneas de lo medido — ahora pon tus precios"], [/^★ "(.+)" saved to your price book \(this browser\)$/, "★ \"$1\" guardado en tu lista de precios (este navegador)"],
+  [/^(\d+) lines? (?:isn't|aren't) listed: labor, machines and services aren't sold in stores\.$/, "Líneas que no salen aquí: $1. La mano de obra, las máquinas y los servicios no se venden en tiendas."],
   [/^Store links from (\S+) near (.*)$/, "Enlaces de tiendas del $1 cerca de $2"], [/^(\d{4}-\d\d-\d\d) — confirm with the city$/, "$1 — confirma con la ciudad"]
 ];
 
@@ -1608,7 +1687,7 @@ function wire(){
   if($("pmAI")) $("pmAI").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openAi(); });
   if($("pmEst")) $("pmEst").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openPanel(); });
   if(IS_TT && typeof ES!=="undefined"){ for(const k in SCREEN_ES) if(ES[k]==null) ES[k] = SCREEN_ES[k]; ES_RX.push(...SCREEN_ES_RX); if(es()) for(const x of ["tbEst", "pmEst"]) if($(x)) trTree($(x)); }
-  window.ptEstimator = {openAi, openPanel, totals, get est(){ return EST; }};
+  window.ptEstimator = {openAi, openPanel, totals, pricePer, storeSells, readPriceLines, get est(){ return EST; }};
 }
 if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", wire); else wire();
 })();
