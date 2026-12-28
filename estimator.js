@@ -82,8 +82,8 @@ function parseJSON(text){
 }
 // ---- languages: TerraTakeoff has a Spanish side (its page translator swaps the words in SCREEN_ES, at the end of this file, as they appear).
 // Template items are always kept in English inside the estimate, so prices, templates and proposals match in both languages.
-const es = () => IS_TT && typeof lang!=="undefined" && lang==="es";
-const tr = x => es() && SCREEN_ES[x] || x;
+const es = () => typeof lang!=="undefined" && lang==="es";
+const tr = x => es() && (SCREEN_ES[x] || (typeof ES!=="undefined" && ES[x])) || x;
 const tn = T => es() && NAME_ES[T.name] || T.name;                       // the name of a kind of work
 const dShow = d => es() && DESC_ES[d] || d;                                // an item's words on the screen
 const dKey = v => es() && Object.keys(DESC_ES).find(k => DESC_ES[k]===v) || v;   // …and back to how it's kept
@@ -99,7 +99,7 @@ const S = {   // JSON schema helpers (every object closed, every field required)
   arr: items => ({type:"array", items}), en: (...v) => ({type:"string", enum:v}),
 };
 // a busy line with a running clock
-function busy(el, label){
+function busy(el, label){ label = tr(label);
   const t0 = Date.now(); el.classList.add("on");
   const draw = () => { el.innerHTML = '<span class="eSpin"></span><span>'+esc(label)+' · '+Math.round((Date.now()-t0)/1000)+' s</span>'; };
   draw(); const iv = setInterval(draw, 1000);
@@ -112,7 +112,7 @@ function freshEst(){
   return {v:1, job:{zip:"", city:"", state:last.state||"", address:"", client:{name:"", email:"", phone:"", address:""}},
     lines:[], works:[], skip:[], rates:Object.assign({labor:65, tax:8.875, taxOn:true, contingency:5, overhead:10, markup:25, crew:3, hrsDay:8}, lsGet(LS.rates, {}) || {}),
     prices:{retailers:["Home Depot", "Lowe's"], results:[], sources:[], at:""}, permits:null,
-    proposal:{number:"", date:"", valid:30, show:"sections", intro:"", scope:"", exclusions:"", schedule:"", terms:"", deposit:30, progress:40, final:30, warranty:"", notes:"", autoScope:"", lang:""}};
+    proposal:{number:"", date:"", valid:30, show:"sections", intro:"", scope:"", exclusions:"", schedule:"", terms:"", deposit:30, progress:40, final:30, warranty:"", notes:"", autoScope:"", lang:"", ask:"", own:""}};
 }
 let EST = freshEst();
 function cleanEst(e){
@@ -128,9 +128,9 @@ function cleanEst(e){
     id: /^[\w-]{1,40}$/.test(String(l.id)) ? String(l.id) : uid(), group:str(l.group, 120), desc:str(l.desc, 300),
     cat: typeof l.cat==="string" ? l.cat.slice(0, 64) : "", meas: ["sf","sy","lf","ea","cy","perim","acre"].includes(l.meas) ? l.meas : "",
     factor: l.factor==null || l.factor==="" ? 1 : num(l.factor), qty:num(l.qty), unit:str(l.unit, 20), waste:num(l.waste),
-    mat:num(l.mat), hrs:num(l.hrs), equip:num(l.equip), sub:num(l.sub), note:str(l.note, 1000), src:str(l.src, 600), tax: l.tax===false ? false : true}));
+    mat:num(l.mat), hrs:num(l.hrs), equip:num(l.equip), sub:num(l.sub), note:str(l.note, 1000), src:str(l.src, 600), say:str(l.say, 300), ask:Math.max(0, num(l.ask)), tax: l.tax===false ? false : true}));
   if(Array.isArray(e.works)) o.works = e.works.filter(w => w && typeof w==="object").slice(0, 500).map(w => ({g:str(w.g, 120), key:/^(sod|seed|mulch|shrubs|trees|pavers|concrete|wall|edging|fence|topsoil|cleanup|mobilize|custom)$/.test(String(w.key)) ? String(w.key) : "", cat:str(w.cat, 64),
-    qty:Math.max(0, num(w.qty)), unit:str(w.unit, 20), price:w.price==null ? null : Math.max(0, num(w.price)), by:w.by==="total" ? "total" : "unit"}));
+    qty:Math.max(0, num(w.qty)), unit:str(w.unit, 20), price:w.price==null ? null : Math.max(0, num(w.price)), by:w.by==="total" ? "total" : "unit", text:str(w.text, 2000), real:w.real==null || w.real==="" ? null : Math.max(0, num(w.real))}));
   if(Array.isArray(e.skip)) o.skip = e.skip.map(x => str(x, 64)).slice(0, 500);
   if(e.rates && typeof e.rates==="object") for(const k in o.rates) if(k in e.rates) o.rates[k] = k==="taxOn" ? !!e.rates[k] : num(e.rates[k]);
   if(e.prices && typeof e.prices==="object"){
@@ -178,11 +178,11 @@ if(typeof serializeProject==="function"){
 }
 if(typeof applyProject==="function"){
   const orig = applyProject;
-  applyProject = function(data){ const e = data && data.estimate; const r = orig.apply(this, arguments); EST = cleanEst(e); if(panelOpen()) renderTab(); return r; };
+  applyProject = function(data){ const e = data && data.estimate; const r = orig.apply(this, arguments); EST = cleanEst(e); if(alone() && hasWork()) openPanel("prop"); else if(panelOpen()) renderTab(); return r; };
 }
 if(typeof resetProject==="function"){
   const orig = resetProject;
-  resetProject = function(){ const r = orig.apply(this, arguments); EST = freshEst(); if(panelOpen()) renderTab(); return r; };
+  resetProject = function(){ const r = orig.apply(this, arguments); EST = freshEst(); if(panelOpen()) renderTab(); if(pendingStart){ const f = pendingStart; pendingStart = null; f(); } return r; };
 }
 // the last session restored from this browser also carries it
 try{
@@ -245,7 +245,7 @@ function totals(){
   t.cost = t.direct + t.cont + t.oh;
   t.calc = t.direct ? t.cost*(1+R.markup/100)/t.direct : 0;   // what one dollar of direct cost sells for
   t.gprice = new Map(); t.price = 0;
-  for(const [g, v] of t.groups){ const w = workOf(g), p = w && w.price!=null ? (w.by==="total" ? w.price : w.price*workQty(g).q) : v*t.calc; t.gprice.set(g, p); t.price += p; }
+  for(const [g, v] of t.groups){ const w = workOf(g), p = w && w.price!=null ? (w.by==="total" ? w.price : w.price*workQty(g).q) : v*t.calc, c = Math.round((p+1e-9)*100)/100; t.gprice.set(g, c); t.price = Math.round((t.price+c)*100)/100; }
   t.profit = t.price - t.cost;
   t.margin = t.price ? t.profit/t.price*100 : 0;
   t.days = R.crew>0 && R.hrsDay>0 ? t.hrs/(R.crew*R.hrsDay) : 0;
@@ -627,22 +627,21 @@ const panelOpen = () => !!($("estPanel") && $("estPanel").classList.contains("op
 function ensurePanel(){
   let p = $("estPanel"); if(p) return p;
   p = document.createElement("div"); p.id = "estPanel";
-  p.innerHTML = `<div class="eHead"><button class="btn" id="eClose">← Back to the plan</button><div class="eTabs" id="eTabs"></div><span class="sp"></span><span class="eProj" id="eProj"></span></div>
-    <div class="eBody"><div class="eWrap" id="eMain"></div></div>`;
+  p.innerHTML = '<div class="eBody"><div class="eWrap" id="eMain"></div></div>';
   document.body.appendChild(p);
-  $("eClose").onclick = closePanel;
-  $("eTabs").onclick = e => { const b = e.target.closest("button[data-t]"); if(b){ tab = b.dataset.t; renderTab(); } };
-  document.addEventListener("keydown", e => { if(e.key==="Escape" && panelOpen() && !document.querySelector(".eBack.open")) closePanel(); });
+  document.addEventListener("keydown", e => { if(e.key==="Escape" && panelOpen() && !document.querySelector(".eBack.open, .modalBack.open") && !e.target.closest("input, textarea, select")) closePanel(); });
   return p;
 }
 function openPanel(t){ ensurePanel().classList.add("open"); tab = (t==="tk" ? "est" : t) || tab || "est"; renderTab(); }
-function closePanel(){ const p = $("estPanel"); if(p) p.classList.remove("open"); if(typeof refreshAll==="function") refreshAll(); }
-const STEPS = [["est", "Price"], ["prop", "Proposal"]];   // store prices, permits and the spreadsheet open from Price
+function closePanel(){ const p = $("estPanel"); if(p) p.classList.remove("open"); syncShell(); if(typeof refreshAll==="function") refreshAll(); }
+function syncShell(){   // which main tab is lit
+  const cur = panelOpen() ? (tab==="prop" ? "prop" : "est") : "";
+  if(cur) document.body.dataset.screen = cur; else delete document.body.dataset.screen;
+  for(const [id, k] of [["tbEst", "est"], ["tbProp", "prop"]]) if($(id)) $(id).classList.toggle("on", cur===k);
+}
 function renderTab(){
   if(!$("estPanel")) return;
-  const cur = tab==="prop" ? "prop" : "est";
-  $("eTabs").innerHTML = STEPS.map(([t, n], i) => '<button data-t="'+t+'"'+(t===cur ? ' class="on"' : "")+'>'+(i+1)+' · '+n+'</button>').join('<span class="eArrow">›</span>');
-  const pn = (typeof projectName!=="undefined" && projectName) || ""; $("eProj").toggleAttribute("data-nt", !!pn); $("eProj").textContent = pn || "Untitled project";
+  syncShell();
   const old = $("eMain"), box = old.cloneNode(false); old.replaceWith(box);   // a fresh box each time, so buttons never answer twice
   ({est:renderEst, prices:renderPrices, permits:renderPermits, prop:renderProp}[tab] || renderEst)();
   if(tab==="prices" || tab==="permits") $("eMain").insertAdjacentHTML("afterbegin", '<div class="eRow" style="margin-bottom:12px"><button class="btn" data-go="est">← Back to the price</button></div>');
@@ -650,9 +649,10 @@ function renderTab(){
 }
 function go(t){ tab = t; renderTab(); $("estPanel").querySelector(".eBody").scrollTop = 0; }
 // draw again after a change, keeping the place on the page and the box being typed in
-let drawT = 0;
+let drawT = 0, pressing = false, drawAfter = false;
+for(const [ev, on] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]]) window.addEventListener(ev, () => { pressing = on; if(!on && drawAfter){ drawAfter = false; setTimeout(redraw, 30); } }, true);
 function redraw(){
-  clearTimeout(drawT);
+  clearTimeout(drawT); if(pressing){ drawAfter = true; return; }
   drawT = setTimeout(() => {
     if(!panelOpen()) return;
     const b = $("estPanel").querySelector(".eBody"), y = b.scrollTop, a = document.activeElement, k = a && a.closest && a.closest("#eMain") && a.dataset ? a.dataset.k : "";
@@ -700,9 +700,9 @@ const TEMPLATES = {
   mulch:  {icon:"🪵", name:"Mulch beds", from:"area", keys:["mulch", "bed", "planting bed", "cama"], items:[
     {desc:"Mulch 3in", unit:"CY", factor:CY(3), waste:10, mat:40}, {desc:"Weed control / pre-emergent", unit:"SF", mat:0.02},
     {desc:"Spread mulch (labor)", unit:"CY", factor:CY(3), hrs:1}]},
-  shrubs: {icon:"🌳", name:"Plant shrubs", from:"count", keys:["shrub", "perennial", "plant", "planting", "gal", "bush", "boxwood", "arbusto", "planta"], items:[
+  shrubs: {icon:"🌳", name:"Plant shrubs", from:"count", keys:["shrub", "perennial", "plant", "planting", "gal", "bush", "boxwood", "hydrangea", "arbusto", "planta"], items:[
     {desc:"Shrub 3 gal", unit:"EA", mat:35}, {desc:"Soil amendment", unit:"EA", mat:3}, {desc:"Dig and plant (labor)", unit:"EA", hrs:0.5}]},
-  trees:  {icon:"🌲", name:"Plant trees", from:"count", keys:["tree", "cal", "caliper", "evergreen", "arbol"], items:[
+  trees:  {icon:"🌲", name:"Plant trees", from:"count", keys:["tree", "cal", "caliper", "evergreen", "arborvitae", "arbol", "palma", "pino"], items:[
     {desc:"Tree 2.5in caliper", unit:"EA", mat:250}, {desc:"Stakes, ties and mulch ring", unit:"EA", mat:20}, {desc:"Dig and plant tree (labor)", unit:"EA", hrs:2.5},
     {desc:"Delivery / machine", unit:"EA", equip:40}]},
   pavers: {icon:"🧱", name:"Paver patio or walk", from:"area", keys:["paver", "patio", "walkway", "brick", "bluestone", "adoquin"], items:[
@@ -724,7 +724,7 @@ const TEMPLATES = {
     {desc:"Set posts and build fence (labor)", unit:"LF", hrs:0.3}, {desc:"Auger", unit:"LF", equip:1}]},
   topsoil:{icon:"🟫", name:"Topsoil and grading", from:"area", keys:["topsoil", "grading", "grade", "soil", "fill", "tierra"], items:[
     {desc:"Topsoil 4in", unit:"CY", factor:CY(4), waste:10, mat:40}, {desc:"Spread and grade (labor)", unit:"SF", hrs:0.004}, {desc:"Skid steer", unit:"SF", equip:0.05}]},
-  cleanup:{icon:"🧹", name:"Cleanup and disposal", from:"job", keys:["cleanup", "disposal", "dumpster", "removal", "demo"], items:[
+  cleanup:{icon:"🧹", name:"Cleanup and disposal", from:"job", keys:["cleanup", "disposal", "dumpster", "removal", "demo", "debris", "haul away", "escombro", "limpieza"], items:[
     {desc:"Dumpster / disposal", unit:"EA", sub:550}, {desc:"Final cleanup (labor)", unit:"LS", hrs:4}]},
   mobilize:{icon:"🚚", name:"Mobilization", from:"job", keys:["mobilization", "mobilize"], items:[
     {desc:"Equipment delivery", unit:"LS", equip:250}, {desc:"Load, travel and set up (labor)", unit:"LS", hrs:3}]},
@@ -822,6 +822,7 @@ function renderEstSimple(){
   const R = EST.rates, t = totals(), groups = [...new Set(EST.lines.map(l => l.group || "General"))];
   const margin = R.markup > 0 ? R.markup/(100+R.markup)*100 : 0, more = EST.lines.length ? notInPrice() : [], {out:loose, noScale} = looseMeasures();
   const empty = groups.filter(g => !(workQty(g).q > 0)), none = groups.filter(g => !(t.gprice.get(g) > 0) && !empty.includes(g)), starting = EST.lines.some(l => /^Starting price/.test(l.src));
+  const noCost = groups.filter(g => t.gprice.get(g) > 0 && !(t.groups.get(g) > 0));
   let rows = "";
   for(const g of groups){
     const w = workOf(g), T = tplOf(w && w.key), q = workQty(g), p = t.gprice.get(g) || 0, direct = t.groups.get(g) || 0, own = !!(w && w.price!=null), isOpen = openWork===g;
@@ -843,6 +844,7 @@ function renderEstSimple(){
   ${lastGone ? '<div class="pNote">“'+esc(lastGone.g)+'” is out of the price. <button class="btn" id="pUndo">↶ Put it back</button></div>' : ""}
   ${mismatchNote()}
   ${none.length ? '<div class="pNote warn"><b>'+(none.length===1 ? "“"+esc(none[0])+"” needs a price" : none.length+" works need a price")+'</b> — it counts as $0 until you type one.</div>' : ""}
+  ${noCost.length ? '<div class="pNote">What does this cost you? <b data-nt>'+noCost.map(esc).join(", ")+'</b> <span>Until you type it (open the work), all of its price counts as profit.</span></div>' : ""}
   ${more.length ? '<div class="pNote">Measured but not in the price: <b data-nt>'+more.map(c => esc(c.name)).join(", ")+'</b> <button class="btn primary" id="pMore">＋ Put '+(more.length===1 ? "it" : "them")+' in</button></div>' : ""}
   ${loose.length ? '<div class="pNote"><b>What '+(loose.length===1 ? "is this" : "are these")+'?</b> Measured without a category, so not in the price yet:<div class="pLoose">'+loose.slice(0, 12).map(x => '<label><span data-nt>'+esc(x.m.name || tr("Measurement"))+' · '+nfmt(x.v, 0)+' '+x.unit+'</span><select data-loose="'+esc(x.m.id)+'">'+kindOptions(FROM_UNIT[x.unit], "", "Pick the work…")+'</select></label>').join("")+(loose.length > 12 ? '<small>…and '+(loose.length-12)+' more</small>' : "")+'</div></div>' : ""}
   ${noScale.length ? '<div class="pNote warn">'+noScale.length+' measurement'+(noScale.length===1 ? " is" : "s are")+' on a page without a scale, so '+(noScale.length===1 ? "it isn't" : "they aren't")+' in the price. Go back to the plan and set the scale.</div>' : ""}
@@ -857,6 +859,7 @@ function renderEstSimple(){
       <label>Sales tax on materials %<input data-r="tax" data-k="r|tax" value="${esc(R.tax)}"></label>
       <label>People in the crew<input data-r="crew" data-k="r|crew" value="${esc(R.crew)}"></label></div>
       <div class="eTot">${totHTML(t, false)}</div></div></details>
+  ${realCard(t, groups)}
   <div class="pLinks"><button data-go="prices">Store prices</button><button data-go="permits">Permits</button><button id="eMore">Spreadsheet</button></div>` : ""}
   <datalist id="eBookList">${(lsGet(LS.book, []) || []).map(b => '<option value="'+esc(dShow(b.desc))+'">').join("")}</datalist>`;
   wireEstSimple();
@@ -892,6 +895,7 @@ function wireEstSimple(){
   if($("pUndo")) $("pUndo").onclick = () => { EST.lines.splice(Math.min(lastGone.at, EST.lines.length), 0, ...lastGone.lines); if(lastGone.work) EST.works.push(lastGone.work); EST.skip = lastGone.skip; lastGone = null; done(); };
   if($("eMore")) $("eMore").onclick = () => { lsSet(LS.simple, false); renderTab(); };
   $("eAddWork").onclick = () => showTemplates();
+  wireReal();
   if($("eSetup")) $("eSetup").ontoggle = () => lsSet("pt.est.numbers", $("eSetup").open);
   if($("eMargin")) $("eMargin").onchange = () => { const m = num($("eMargin").value); if(m >= 0 && m < 95){ EST.rates.markup = m/(100-m)*100; saveRates(); } done(); };
   root.onchange = e => {
@@ -938,7 +942,7 @@ function setWorkQty(g, q){
   for(const l of linesOf(g)){
     if(l.cat && catOf(l.cat)) continue;
     const it = T && T.items.find(x => x.desc===l.desc), from = it ? it.from || T.from : "";
-    if(from==="job" || (!it && l.unit==="HR")) continue;
+    if(from==="job" || (!it && (l.unit==="HR" || l.unit==="LS"))) continue;
     if(from==="perim" && T.from!=="perim") l.qty = aroundOf(q);
     else if(it) l.qty = q*(l.factor || 1); else if(old > 0) l.qty = l.qty*q/old;
   }
@@ -1000,7 +1004,7 @@ function showTemplates(){
   };
   list(); b.classList.add("open");
 }
-function renderEst(){ EST.works = EST.works.filter(w => linesOf(w.g).length); if(lsGet(LS.simple, true) !== false) renderEstSimple(); else renderEstTable(); }
+function renderEst(){ propUndo = []; askNote = null; EST.works = EST.works.filter(w => linesOf(w.g).length); if(lsGet(LS.simple, true) !== false) renderEstSimple(); else renderEstTable(); }
 function renderEstTable(){
   const R = EST.rates, book = lsGet(LS.book, []) || [], simple = false;
   const groups = [], byG = new Map();
@@ -1416,47 +1420,327 @@ function addressFromName(){
   const m = n.match(/(?:^|[-–—]\s+)(\d+[\w-]*\s+[^,]{3,60}),\s*([A-Za-z .'-]{2,40}?),?\s+([A-Z]{2})(?:\s+(\d{5}))?(?=\s*(?:$|[-–—,]))/);
   if(m){ J.address = m[1].trim(); J.city = m[2].trim(); J.state = m[3]; J.zip = m[4] || ""; changed(); }
 }
-// ======================= screen 2 · Proposal: the page the customer gets, and only what's missing to fill in =======================
+// ======================= screen 2 · Proposal: work areas in the contractor's words, and the page the customer gets =======================
+// A work area = the estimate lines that share a group. What the customer reads for each line is sayOf(line); the area's own words are work.text.
+// It works by itself too: with no plan and no measurements, areas are described, typed or picked, and priced by hand.
+const MINE = "Typed by you";   // marks an item written by hand, with its own quantity and customer price
+const alone = () => !docs.length && !measurements.length;
+function hasWork(){ const c = EST.job.client; return !!(EST.lines.length || c.name || c.email || c.phone || EST.job.address || EST.proposal.ask); }
+function propName(){ return [EST.job.client.name || EST.job.address, EST.proposal.number].filter(Boolean).join(" - ") || "Proposal"; }
+const ownScope = () => { const P = EST.proposal; return !!(P.scope && P.scope!==P.autoScope && P.own!=="no"); };   // text written before there were work areas: never thrown away
+const areas = () => [...new Set(EST.lines.map(l => l.group || "General"))];
+const DEPTH_RX = /^(.*?)(\d+(?:\.\d+)?)in\b(.*)$/;
+function sayOf(l){   // "" = the customer doesn't read this line (tools, labor already said)
+  if(l.say) return l.say;
+  const k = String(l.desc||"").toLowerCase().trim(); if(!k) return "";
+  const word = x => propEs() && SAY_ES[SAY[x]] || SAY[x];
+  if(Object.prototype.hasOwnProperty.call(SAY, k)) return word(k);
+  const m = k.match(DEPTH_RX);   // "Mulch 2in" reads like "Mulch 3in", with its own depth
+  if(m){ const k0 = Object.keys(SAY).find(x => { const n = x.match(DEPTH_RX); return n && n[1]===m[1] && n[3]===m[3]; }); if(k0) return word(k0).replace(/\d+(?:\.\d+)?/, m[2]); }
+  return l.hrs && !l.mat && !l.sub ? "" : custName(l);
+}
+const freeUnit = g => { const w = workOf(g), q = workQty(g); return !q.linked && !(w && w.key && w.key!=="custom"); };   // own work: any unit, or none
+const visItems = g => linesOf(g).filter(l => { const t = sayOf(l); return t && (l.src===MINE || t.toLowerCase()!==g.toLowerCase()); });
+const UNIT_WORD = {SF:"sq ft", LF:"linear ft", EA:"how many", CY:"cubic yards", TON:"tons", HR:"hours", DAY:"days"};
+const unitWord = u => UNIT_WORD[u] || u;
+function amountText(g){ const q = workQty(g); return q.unit==="job" || !(q.q > 0) ? "" : px("about")+" "+nfmt(q.q, 0)+" "+(q.unit==="EA" ? px("total") : px(unitWord(q.unit))); }
+// an item typed by hand with its own quantity and customer price ("20 bags × $6"): what it adds up to, and how it reads
+const askOf = l => l.src===MINE && l.ask > 0 ? r2(l.ask*(l.qty || 1)) : 0;
+const sayQty = l => l.src===MINE && l.qty > 0 && l.qty!==1 ? nfmt(l.qty, 2)+" × "+sayOf(l) : sayOf(l);
+// ---- undo for everything done on this screen
+let openArea = "", propUndo = [], askNote = null, askFocus = "";
+function keepUndo(){
+  const P = EST.proposal; if(propUndo.est!==EST){ propUndo = []; propUndo.est = EST; }
+  propUndo.push(JSON.stringify({lines:EST.lines, works:EST.works, skip:EST.skip, exclusions:P.exclusions, open:openArea})); if(propUndo.length > 40) propUndo.shift();
+}
+function undoProp(){
+  if(propUndo.est!==EST || !propUndo.length) return;
+  const o = JSON.parse(propUndo.pop()); EST.lines = o.lines; EST.works = o.works; EST.skip = o.skip; EST.proposal.exclusions = o.exclusions; openArea = o.open; askNote = null;
+}
+// ---- changes to an area
+function takeOut(g){ for(const l of linesOf(g)) if(l.cat && !EST.skip.includes(l.cat)) EST.skip.push(l.cat); dropWork(g); lastGone = null; if(openArea===g) openArea = ""; }
+function renameArea(g, n){
+  n = String(n||"").trim().slice(0, 120); if(!n || n===g) return g;
+  const nn = freeName(n), w = workOf(g); linesOf(g).forEach(l => l.group = nn); if(w) w.g = nn; if(openArea===g) openArea = nn; return nn;
+}
+function areaPrice(g, v, by){ const w = needWork(g); w.price = v; w.by = by || "total"; }
+function areaQty(g, q){   // a typed amount wins over the plan's: the area stops following the measurement
+  const w = needWork(g), was = workQty(g);
+  if(was.linked){
+    for(const l of linesOf(g)) if(l.cat){
+      const b = catOf(l.cat) && l.meas ? takeoffQty(l.cat, l.meas) : 0;
+      if(!EST.skip.includes(l.cat)) EST.skip.push(l.cat);
+      l.qty = (b||0)*(l.factor==null ? 1 : l.factor); l.cat = ""; l.meas = "";
+    }
+    w.cat = ""; w.unit = was.unit; w.qty = was.q;
+  }
+  setWorkQty(g, q);
+}
+function areaDepth(g, d){   // mulch, topsoil or concrete at another depth: its material and the labor that moves it follow
+  const l = linesOf(g).find(x => /^(mulch|topsoil|concrete) \d+(\.\d+)?in$/i.test(x.desc)); if(!l || !(d > 0 && d <= 24)) return;
+  const old = +l.desc.match(/(\d+(?:\.\d+)?)in$/i)[1]; if(old===d) return;
+  for(const x of linesOf(g)) if((x===l || x.hrs > 0) && Math.abs(x.factor - CY(old)) < 1e-6){ x.factor = CY(d); if(!x.cat) x.qty = x.qty*d/old; }
+  l.desc = l.desc.replace(/\d+(?:\.\d+)?in$/i, d+"in");
+}
+function moveAsk(g, by){   // an item with its own price moves the price of the area
+  if(!by) return; const w = needWork(g), now = w.price!=null ? totals().gprice.get(g) || 0 : 0, v = r2(Math.max(0, now + by)); areaPrice(g, v > 0 ? v : null);
+}
+function addItem(g, words, price, qty){   // something more in an area; a price is what the customer pays for each one
+  words = String(words||"").trim().slice(0, 300); if(!words) return null; qty = qty > 0 ? qty : 1;
+  const w = needWork(g), first = linesOf(g), t = totals(), costs = (t.groups.get(g) || 0) > 0, blank = !costs && first.length===1 && !first[0].say && first[0].src!==MINE && first[0].desc.toLowerCase()===g.toLowerCase() ? first[0] : null;
+  const l = blank || {id:uid(), group:g, desc:words, cat:"", meas:"", factor:1, waste:0, mat:0, hrs:0, equip:0, sub:0, note:"", tax:false};
+  Object.assign(l, {desc:words, say:words, src:MINE, qty, unit:qty===1 ? "LS" : "EA", ask:0}); if(!blank) putAfter(g, l);
+  if(price > 0){ if(costs && w.price==null && t.calc > 0) l.sub = +(price/t.calc).toFixed(4); else { l.ask = price; moveAsk(g, askOf(l)); } }
+  return l;
+}
+function newArea(name, key, qty){
+  if(key && key!=="custom" && tplOf(key)) return addTemplate(key, "", qty||0, name||"");
+  const g = addTemplate("custom", "", 0, name || tr("New work")); linesOf(g)[0].desc = g; return g;
+}
+// ---- works saved by the contractor, to use again in any proposal
+const MYW = "pt.myworks";
+const myWorks = () => (lsGet(MYW, []) || []).filter(x => x && x.name && Array.isArray(x.lines)).slice(0, 60);
+function saveMyWork(g){
+  const w = workOf(g) || {}, q = workQty(g), bare = linesOf(g).map(l => ({desc:l.desc, say:l.say||"", factor:l.factor, qty:l.cat && catOf(l.cat) ? (takeoffQty(l.cat, l.meas)||0)*(l.factor==null ? 1 : l.factor) : l.qty, unit:lineUnit(l), waste:l.waste, mat:l.mat, hrs:l.hrs, equip:l.equip, sub:l.sub, ask:l.ask, src:l.src===MINE ? MINE : "", tax:l.tax!==false}));
+  lsSet(MYW, [{name:g, text:w.text||"", key:w.key||"", unit:q.unit, qty:q.unit==="job" ? 0 : q.q, price:w.price==null ? null : w.price, by:w.by||"unit", lines:bare}, ...myWorks().filter(x => x.name.toLowerCase()!==g.toLowerCase())].slice(0, 60));
+}
+function useMyWork(x){
+  const g = freeName(String(x.name).slice(0, 120)), e = cleanEst({lines:x.lines.map(l => Object.assign({}, l, {id:uid(), group:g, cat:"", meas:""})), works:[{g, key:x.key, cat:"", qty:x.qty, unit:x.unit, price:x.price, by:x.by, text:x.text}]});
+  EST.lines.push(...e.lines); EST.works.push(...e.works); return g;
+}
+// ---- "Tell me about the job": the contractor's own words become work areas
+const kindList = () => Object.entries(TEMPLATES).filter(([k]) => k!=="custom").map(([k, T]) => k+" ("+(T.from==="job" ? "once per job" : T.from==="count" ? "how many" : T.from==="line" ? "linear feet" : "square feet")+") comes with: "+T.items.map(i => SAY[i.desc.toLowerCase()]).filter(Boolean).map((t, i) => (i+1)+". "+t).join("; ")).join("\n");
+const ASK_SYSTEM = () => `You help a small contractor build a proposal from what they tell you. The proposal is made of work areas (Lawn, Mulch beds, Patio…). Each area has a name, a short description the customer reads, and items. The contractor may write with mistakes, in English or Spanish. Do only what they ask.
+
+Answer with plain lines only, fields separated by " | ", nothing before or after:
+NEW | area name | kind | how much (number only, empty if they didn't say) | unit (sq ft, linear ft, each, cubic yards) | depth in inches (only if they said it) | description for the customer
+AREA | number of an area that is already there | new name (empty = keep) | new description (empty = keep)
+Lines about the NEW or AREA line just above them:
+ADD | one more item, in the customer's words
+WORDS | item number | better words for that item
+OUT | item number
+MUCH | new amount, number only
+PRICE | dollars, number only | total or each
+Lines on their own:
+DROP | number of the area to take out
+NOT | something the contractor says is not included
+ASK | a short question about something important they left out (at most 2)
+
+Kinds, with the items each one already comes with (never repeat those with ADD):
+${kindList()}
+other: anything else; give its items with ADD (1 to 5)
+
+Rules:
+- One area for each kind of work. If an area for that work is already there, use AREA with its number, not NEW.
+- Never make up an amount, a size, a price, a date, a brand or a guarantee. Use only what they wrote. A 20 by 30 patio is 600 sq ft.
+- PRICE only when they wrote a price. A new price for work already there ("the patio is 9000 now") is AREA with its number, then PRICE. OUT and DROP only when they ask to take something out.
+- Use WORDS when they said a size, plant or material that is different from the item's words.
+- The description is 1 or 2 short, plain sentences about what will be done, with the places and plants they named. No prices, no promises, no sales talk.
+- Write everything the customer reads in ${propEs() ? "Spanish as used in the United States" : "English"}, spelled correctly.
+
+Example, nothing there yet, "sod in the frnt yard 1200 feet, 10 boxwood by the walk 5 gal, fix sprinkler $450, no permits":
+NEW | Front lawn | sod | 1200 | sq ft | | We will prepare the front yard and lay new sod.
+NEW | Boxwood along the walk | shrubs | 10 | each | | We will plant boxwood shrubs along the walk.
+WORDS | 1 | Supply and plant boxwood shrubs (5 gal.)
+NEW | Sprinkler repair | other | | | | We will repair the sprinkler system.
+ADD | Find and repair the sprinkler problem
+ADD | Test the system when done
+PRICE | 450 | total
+NOT | Permits
+ASK | Which part of the sprinkler system needs repair?`;
+const TAKE_WORDS = /\b(remove|take|taking|out|delete|drop|erase|skip|without|don'?t|do not|no|not|cancel|quita\w*|saca\w*|elimina\w*|borra\w*|sin|cancela\w*)\b/i;
+const NUM_WORDS = {one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12, fifteen:15, twenty:20, thirty:30, forty:40, fifty:50, hundred:100, dozen:12, couple:2, un:1, una:1, uno:1, dos:2, tres:3, cuatro:4, cinco:5, seis:6, siete:7, ocho:8, nueve:9, diez:10, once:11, doce:12, quince:15, veinte:20, treinta:30, cuarenta:40, cincuenta:50, cien:100, docena:12};
+function numbersIn(t){
+  const s = String(t||"").toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1"), out = [...s.matchAll(/\d+(?:\.\d+)?(\s?k\b)?/g)].map(m => parseFloat(m[0])*(m[1] ? 1000 : 1));
+  for(const w of s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z]+/g) || []) if(Object.prototype.hasOwnProperty.call(NUM_WORDS, w)) out.push(NUM_WORDS[w]);
+  return out;
+}
+// a number counts only when it's in the contractor's words, or it's two of their numbers multiplied (20 by 30)
+function saidNumber(n, list){ return n > 0 && (list.some(x => Math.abs(x-n) < 0.01) || list.some((a, i) => list.some((b, j) => j>i && Math.abs(a*b-n) < 0.5))); }
+function readAsk(text){
+  const out = [];
+  for(const raw of String(text||"").split(/\r?\n/)){
+    const f = raw.replace(/^[\s\-*`]+/, "").split("|").map(x => x.trim()), k = f[0].toUpperCase();
+    if(/^(NEW|AREA|ADD|WORDS|OUT|MUCH|PRICE|DROP|NOT|ASK)$/.test(k)) { if(k==="ADD" || k==="WORDS") f[f.length-1] = f[f.length-1].replace(/^\d{1,2}[.)]\s+/, ""); out.push([k, ...f.slice(1)]); }
+  }
+  if(!out.length) throw new Error("The AI's answer couldn't be read — try again.");
+  return out;
+}
+const plainWords = s => String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+// without the AI (or when it doesn't answer): one area for each thing written, with the numbers that were written
+const NOT_NAMES = new Set("the a an is are now it to of for and with make made change set each every old new que los las una uno unos con para del por son esta ahora haz cambia pon cada nuevo nueva viejo vieja install replace remove repair build plant take out put add instalar poner quitar cambiar reemplazar reparar plantar sacar".split(" "));
+const nameWords = s => (plainWords(s).match(/[a-z]{4,}/g) || []).filter(w => !NOT_NAMES.has(w)).map(w => w.replace(/(ing|es|s)$/, "").slice(0, 6));
+const sameThing = (a, b) => { const B = nameWords(b); return nameWords(a).some(w => B.some(x => x===w || (Math.min(x.length, w.length) >= 4 && (x.startsWith(w) || w.startsWith(x))))); };
+const OUT_FIRST = /^(please |por favor )?(remove|take out|take off|delete|drop|cancel|quit[ae]\w*|sac[ao]\w*|sacar|elimin\w*|borr\w*|cancel\w*)\b/i, NOT_FIRST = /^(no|not|without|skip|don'?t include|not included|sin|no incluye|no incluir)\b[:\s]*/i;
+const NEW_VALUE = /\b(is|are|costs?|make|change|set|should be|es|son|cuestan?|cambi\w*|haz|pon|ponle|sube\w*|baja\w*)\b/i;
+const areaSays = g => g+" "+((workOf(g)||{}).text||"")+" "+visItems(g).map(sayOf).join(" ");
+// work on what's already there (mow, fix, clean, paint…) is never priced like putting in something new
+const OTHER_WORK = /\b(mow\w*|cut|cutting|trim\w*|prun\w*|repair\w*|fix\w*|clean|cleaning|paint\w*|stain\w*|seal\w*|power ?wash\w*|pressure ?wash\w*|wash\w*|remov\w*|demolish|tear|haul|deliver\w*|water\w*|fertiliz\w*|weed\w*|aerat\w*|maint\w*|replace|move|reset|level\w*|cort\w*|pod\w+|repar\w*|arregl\w*|limpi\w*|pint\w*|sell\w*|lav\w*|quit\w*|saca\w*|demol\w*|entreg\w*|rieg\w*|fertiliz\w*|desyerb\w*|mant\w*|reemplaz\w*|cambi\w*|mover|nivel\w*)\b/;
+const HOW_MUCH = /\b\d+(?:\.\d+)?\s*(?:'|ft|feet|pies)?\s*(?:x|by|por)\s*\d+(?:\.\d+)?\s*(?:sq\.? ?ft|square feet|ft|feet|pies|')?|\b\d+(?:\.\d+)?\s*(?:sq\.? ?ft\.?|square feet|square foot|sf|linear feet|lin\.? ?ft|lf|feet|ft|pies cuadrados|pies lineales|pies|cubic yards?|cu\.? ?yds?|cy|yards?|yds?|yardas?)\b(?!\s*(?:tall|high|wide|deep|long|alto|altos|alta|altas|de alto|ancho|de ancho))(?:\s+(?:of|de)\b)?/i;
+function splitAsk(text){
+  const out = [], list = areas(), s = String(text||"").replace(/(\d),(?=\d{3}\b)/g, "$1");
+  for(const raw of s.split(/[\n;,]+|\.(?!\d)|\s(?:and|y|then|luego)\s/i)){
+    let p = raw.trim().replace(/^(and|y|then|also|we will|we'll|i will|i want|i need|put|add|install|poner|instalar)\s+/i, ""); if(p.length < 3) continue;
+    const low = plainWords(p).replace(/clean[\s-]up/g, "cleanup"), hit = Object.entries(TEMPLATES).flatMap(([k, T]) => T.keys.filter(w => new RegExp("\\b"+w+"(s|es)?\\b").test(low)).map(w => [w.length, k])).sort((a, b) => b[0]-a[0])[0], own = OTHER_WORK.test(low) && !(hit && hit[1]==="cleanup") && !/\b(install|new|plant|instalar|sembrar|poner)\b/.test(plainWords(raw)), key = hit && !own ? hit[1] : "";
+    const at = list.findIndex(g => low.includes(plainWords(g)) || (key && (workOf(g)||{}).key===key));
+    const first = plainWords(raw.trim()), named = at >= 0 ? at : [g => g, areaSays].reduce((i, f) => i >= 0 ? i : list.findIndex(g => sameThing(f(g), low)), -1);
+    if(OUT_FIRST.test(first) || NOT_FIRST.test(first)){   // "take out the doors" · "no permits"; "remove old deck" with no such area is work to do
+      if(named >= 0){ out.push(["DROP", String(named+1)]); continue; }
+      if(NOT_FIRST.test(first)){ const x = p.replace(NOT_FIRST, "").trim(); if(x) out.push(["NOT", /^permi(t|so)s?$/i.test(x) ? (propEs() ? "Permisos" : "Permits") : x.charAt(0).toUpperCase()+x.slice(1)]); continue; }
+    }
+    const nums = numbersIn(low), one = low.match(/\$\s?(\d+(?:\.\d+)?)\s*(?:each|ea\b|apiece|a piece|per\b|cada|c\/u|por (?:pie|pieza|unidad|metro))/) || (nums.length > 1 && low.match(/(\d+(?:\.\d+)?)\s*(?:dollars?|dolares|bucks)?\s*(?:each|ea\b|apiece|a piece|cada un[oa]|c\/u)/));
+    if(named >= 0 && NEW_VALUE.test(low) && nums.length===1){ out.push(["AREA", String(named+1), "", ""], /\$|dollar|dolar|price|precio|cost|cuesta/.test(low) || (/\b(is|are|es|son)\b/.test(low) && nums[0] >= 100) ? ["PRICE", String(nums[0]), "total"] : ["MUCH", String(nums[0])]); continue; }
+    const price = one || low.match(/\$\s?(\d+(?:\.\d+)?)/) || low.match(/(\d+(?:\.\d+)?)\s*(?:dollars?|dolares|bucks)\b/), how = one ? "each" : "total", dim = low.match(/(\d+(?:\.\d+)?)\s*(?:'|ft|feet|pies)?\s*(?:x|by|por)\s*(\d+(?:\.\d+)?)/), deep = low.match(/(\d+(?:\.\d+)?)\s*(?:in\b|inch|"|pulg)/);
+    const rest = low.replace(price ? price[0] : "\u0000", " ").replace(deep ? deep[0] : "\u0000", " ").replace(/\d+\s*gal\w*/g, " "), q = dim ? dim[1]*dim[2] : (numbersIn(rest)[0] || 0);
+    if(at >= 0){ out.push(["AREA", String(at+1), "", ""]); if(q) out.push(["MUCH", String(q)]); if(price) out.push(["PRICE", price[1], how]); continue; }
+    if(price){ const i = low.indexOf(price[0]); if(low.length===p.length && i >= 0) p = (p.slice(0, i).replace(/\s+(for|por|at|a)?\s*$/i, "")+p.slice(i+price[0].length)).trim() || p; }
+    if(key){ const x = p.replace(/\b\d+(?:\.\d+)?\s*(?:inch(?:es)?|in\.?|"|pulgadas?|pulg\.?)(?:\s+(?:of|de|deep)\b|(?=\s|$))/i, " ").replace(HOW_MUCH, " ").replace(tplOf(key).from==="count" ? /(^|\s)\d+\s+(?=[a-zñáéíóú]{4,})/i : /^(\s*)\d+\s+/, "$1").replace(/\s+/g, " ").replace(/^\s*(of|de)\s+|\s+(of|de)?\s*$/gi, "").trim(); p = x.length > 2 ? x : ""; }
+    out.push(["NEW", p.charAt(0).toUpperCase()+p.slice(1), key || "other", q ? String(q) : "", q && /\d\s*(cubic|cu\.?)?\s*(yards?|yds?|cy|yardas?)\b/.test(low) ? "cubic yards" : "", deep ? deep[1] : "", ""]); if(p && (key==="trees" || key==="shrubs") && !/^(plant |sembrar |plantar )?(trees?|shrubs?|arbol(es)?|arbustos?)$/.test(plainWords(p))) out.push(["WORDS", "1", (propEs() ? "Suministrar y sembrar: " : "Supply and plant: ")+p.replace(/^(plant|sembrar|plantar)\s+/i, "")]); if(price) out.push(["PRICE", price[1], how]);
+  }
+  return out;
+}
+// the changes, one by one; the note afterwards is made from what was really done, not from what the AI says it did
+function doAsk(ops, text){
+  const list = areas(), items = new Map(list.map(g => [g, visItems(g)])), said = numbersIn(text), mayTake = TAKE_WORDS.test(text), P = EST.proposal;
+  const did = {added:[], changed:[], out:[], not:[]}, asks = [], mark = g => { if(!did.added.includes(g) && !did.changed.includes(g)) did.changed.push(g); };
+  let g = "", its = [], many = 0;
+  for(const [k, ...f] of ops){
+    const n = parseInt(f[0], 10), v = num(String(f[0]||"").replace(/[$,]/g, ""));
+    if(k==="NEW"){
+      const key = Object.prototype.hasOwnProperty.call(TEMPLATES, String(f[1]).toLowerCase()) && f[1].toLowerCase()!=="custom" ? f[1].toLowerCase() : "", T = tplOf(key), d = num(f[4]), deep = saidNumber(d, said) ? d : 0;
+      let q = num(String(f[2]||"").replace(/,/g, "")); if(!saidNumber(q, said)) q = 0;
+      const u = unitCode(f[3]), fam = u && UNIT_FAMILY[u] ? UNIT_FAMILY[u][0] : "";
+      const need = T ? {area:"a", line:"l", count:"n"}[T.from] : "", by = T && T.items.find(i => /^(mulch|topsoil|concrete) \d/i.test(i.desc)), in0 = by ? +by.desc.match(/\d+/)[0] : 0;
+      if(q && fam && need && fam!==need) q = need==="a" && fam==="v" && in0 ? Math.round(q*UNIT_FAMILY[u][1]/27/CY(deep || in0)/(1+(by.waste||0)/100)) : 0; else if(q && fam==="a" && need==="a") q *= UNIT_FAMILY[u][1];
+      const cat = !q && T ? notInPrice().find(c => tplFor(c)===key) : null;   // measured on the plan and not in yet: use it
+      g = cat ? addTemplate(key, cat.id, 0, f[0]) : newArea(f[0], key, q);
+      if(deep) areaDepth(g, deep);
+      if(f[5]) needWork(g).text = f[5].slice(0, 2000);
+      its = visItems(g); did.added.push(g); many = q; continue;
+    }
+    if(k==="AREA"){ many = 0; g = list[n-1] || ""; if(!g) continue; its = items.get(g) || []; if(f[1] && f[1]!==g){ const nn = renameArea(g, f[1]); list[n-1] = nn; g = nn; mark(g); } if(f[2]){ needWork(g).text = f[2].slice(0, 2000); mark(g); } continue; }
+    if(k==="DROP"){ const x = list[n-1]; if(x && mayTake){ takeOut(x); did.out.push(x); list[n-1] = ""; if(g===x) g = ""; } continue; }
+    if(k==="NOT"){ if(/^permi(t|so)s?$/i.test(f[0]||"")) f[0] = propEs() ? "Permisos" : "Permits"; if(f[0]) did.not.push(f[0].slice(0, 200)); if(f[0] && !plainWords(P.exclusions).includes(plainWords(f[0]))) P.exclusions = (P.exclusions ? P.exclusions.replace(/\s+$/, "")+"\n" : "")+f[0].slice(0, 200); continue; }
+    if(k==="ASK"){ if(f[0] && asks.length < 2) asks.push(f[0].slice(0, 200)); continue; }
+    if(!g) continue;
+    if(k==="ADD" && f[0] && !visItems(g).some(l => plainWords(sayOf(l))===plainWords(f[0]))){ addItem(g, f[0], 0); mark(g); }
+    if(k==="WORDS" && its[n-1] && f[1]){ its[n-1].say = f[1].slice(0, 300); mark(g); }
+    if(k==="OUT" && its[n-1] && mayTake && linesOf(g).length > 1){ const id = its[n-1].id; EST.lines = EST.lines.filter(l => l.id!==id); mark(g); }
+    if(k==="MUCH" && saidNumber(v, said) && workQty(g).unit!=="job"){ areaQty(g, v); mark(g); }
+    if(k==="PRICE" && saidNumber(v, said)){ const one = /each|unit|per/i.test(f[1]||""), job = workQty(g).unit==="job"; areaPrice(g, one && job && many > 1 ? Math.round(v*many*100)/100 : v, one && !job ? "unit" : "total"); mark(g); }
+  }
+  return Object.assign(did, {asks});
+}
+async function runAsk(){
+  const text = $("wAsk").value.trim(), err = $("eErr"); err.hidden = true;
+  if(text.length < 3){ err.textContent = tr("Write what you're going to do first — a few words are enough."); err.hidden = false; $("wAsk").focus(); return; }
+  const est = EST, go = $("wGo"), stop = busy($("eBusy"), aiOn() ? "Making your work areas" : "Working"); go.disabled = true; let ops, plain = !aiOn();
+  try{
+    if(aiOn()) try{
+      const list = areas(), t = totals();
+      const now = list.map((g, i) => { const q = workQty(g); return (i+1)+". "+g+(q.unit==="job" ? "" : " — "+(q.q > 0 ? nfmt(q.q, 0)+" "+unitWord(q.unit)+(q.linked ? ", measured on the plan" : "") : "amount not known"))+((workOf(g)||{}).text ? " — "+workOf(g).text.slice(0, 300) : "")+"\n"+visItems(g).map((l, j) => "   item "+(j+1)+". "+sayOf(l)).join("\n"); }).join("\n");
+      ops = readAsk((await askAI({system:ASK_SYSTEM(), maxTokens:3000, content:[{type:"text", text:"Areas already in the proposal:\n"+(now || "(none yet)")+"\n\nThe contractor says:\n"+text.slice(0, 6000)}]})).text);
+    }catch(e){ console.warn("AI proposal", e); plain = true; }
+    if(EST!==est || !$("wAsk")) return;   // another project was opened meanwhile
+    if(!ops) ops = splitAsk(text);
+    keepUndo();
+    let did = doAsk(ops, text); const nothing = d => !(d.added.length || d.changed.length || d.out.length || d.not.length);
+    if(!plain && nothing(did)){ const again = splitAsk(text); if(again.length && again.every(o => o[0]!=="NEW")){ const d2 = doAsk(again, text); if(!nothing(d2)) did = d2; } }
+    askNote = Object.assign(did, {plain:plain && aiOn()}); if(!(did.added.length || did.changed.length || did.out.length || did.not.length)) propUndo.pop();
+    EST.proposal.ask = ""; openArea = ""; changed(); renderTab(); const n = $("wNote"); if(n) n.scrollIntoView({block:"nearest", behavior:"smooth"});
+  }catch(e){ err.textContent = friendlyError(e); err.hidden = false; }
+  finally{ stop(); go.disabled = false; }
+}
+function askNoteHTML(){
+  const N = askNote; if(!N) return "";
+  const t = totals(), has = g => EST.lines.some(l => (l.group||"General")===g), li = (a, b) => b.length ? '<div>'+a+' <b data-nt>'+b.map(esc).join(", ")+'</b></div>' : "";
+  const noQty = N.added.filter(g => has(g) && workQty(g).unit!=="job" && !(workQty(g).q > 0) && !(t.gprice.get(g) > 0)), noPrice = N.added.filter(g => has(g) && workQty(g).unit==="job" && !(t.gprice.get(g) > 0));
+  const none = !(N.added.length || N.changed.length || N.out.length || N.not.length);
+  return '<div class="pNote '+(noQty.length || noPrice.length || N.asks.length || none ? "warn" : "ok")+' wNote" id="wNote">'+(N.plain ? '<div>The AI didn\'t answer, so your words were split into work areas. Check them.</div>' : "")+
+    (none ? '<div>Nothing was changed. Say it another way, or use the buttons below.</div>' : "")+li("✓ Added:", N.added)+li("✓ Changed:", N.changed)+li("✓ Taken out:", N.out)+li("✓ Not included:", N.not)+
+    li("Tell me how much:", noQty)+li("Type a price for:", noPrice)+N.asks.map(q => '<div data-nt>❓ '+esc(q)+'</div>').join("")+'</div>';
+}
+// ---- after the job (Estimates): the real cost of each work next to the planned one
+let realOpen = false;
+function realCard(t, groups){
+  const plan = g => t.direct ? (t.groups.get(g)||0)*t.cost/t.direct : 0, given = g => { const w = workOf(g); return w && w.real!=null ? w.real : null; };
+  const known = groups.filter(g => given(g)!=null), real = known.reduce((x, g) => x+given(g), 0), was = known.reduce((x, g) => x+plan(g), 0), price = known.reduce((x, g) => x+(t.gprice.get(g)||0), 0), kept = price-real, over = real-was;
+  const rows = groups.map(g => '<label class="wReal"><span><b data-nt>'+esc(g)+'</b><small>Planned: <span data-nt>'+money(plan(g))+'</span></small></span><span class="wRealIn">$<input inputmode="decimal" data-real="'+esc(g)+'" data-k="real|'+esc(g)+'" value="'+(given(g)==null ? "" : esc(given(g).toFixed(2)))+'" placeholder="0.00" aria-label="Real cost"></span></label>').join("");
+  return '<details class="eCard" id="eReal"'+(realOpen || known.length ? " open" : "")+'><summary><b>After the job</b> <span class="eSrc">what did it really cost you?</span></summary>'+
+    '<p class="eSrc">Add up what you paid for materials, people and machines, and type it here. Only you see this.</p>'+rows+
+    (known.length ? '<div class="pNote '+(kept < 0 ? "warn" : "ok")+'" id="eRealSum"><div>'+(kept < 0 ? "You really lost" : "You really kept")+' <b data-nt>'+money(Math.abs(kept))+'</b></div><div>'+(Math.abs(over) < 0.5 ? "It cost what you planned." : (over > 0 ? "It cost more than planned:" : "It cost less than planned:")+' <b data-nt>'+money(Math.abs(over))+'</b>')+'</div>'+(known.length < groups.length ? '<small>Counting only the works with a real cost typed.</small>' : "")+'</div>' : "")+'</details>';
+}
+function wireReal(){
+  const d = $("eReal"); if(!d) return;
+  d.ontoggle = () => { realOpen = d.open; };
+  d.querySelectorAll("[data-real]").forEach(i => i.onchange = e => { e.stopPropagation(); needWork(i.dataset.real).real = i.value.trim()==="" ? null : Math.max(0, num(i.value)); realOpen = true; changed(); redraw(); });
+}
+// ---- the screen
+function areaCard(g, i, t){
+  const w = workOf(g) || {}, q = workQty(g), T = tplOf(w.key), p = t.gprice.get(g) || 0, vis = visItems(g), open = openArea===g, noQ = q.unit!=="job" && !(q.q > 0), key = esc(g);
+  const price = '<label class="wPrice"><small>Price</small><span>$<input inputmode="decimal" data-w="price" data-k="wp|'+key+'" value="'+(p > 0 ? esc(p.toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2})) : "")+'" placeholder="0.00"></span></label>';
+  const head = '<div class="wTop"><span class="wIco">'+(T ? T.icon : "📐")+'</span>'+(open ? '<label class="wName"><small>Name of this work area</small><input data-w="name" data-k="wn|'+key+'" value="'+key+'"></label>'
+    : '<button class="wName" data-w="open"><b data-nt>'+key+'</b><small>'+(noQ && !(p > 0) ? '<i class="pTag warn">how much?</i>' : '<span data-nt>'+esc(amountText(g))+'</span>')+'</small></button>')+price+'</div>';
+  if(!open) return '<div class="wArea" data-g="'+key+'">'+head+((w.text || vis.length) ? '<p class="wSum" data-nt>'+esc(w.text || vis.map(sayQty).join(" · "))+'</p>' : "")+
+    '<div class="wBtns"><button class="btn" data-w="open">✏️ Change</button><button class="btn" data-w="out">🗑 Take out</button>'+(i ? '<button class="btn" data-w="up" title="Move this work area up" aria-label="Move this work area up">↑</button>' : "")+'</div></div>';
+  return '<div class="wArea open" data-g="'+key+'">'+head+
+    (freeUnit(g) ? '<div class="wF">How much? <small>Only if you want the customer to see it.</small><span class="wRow">'+(q.unit==="job" ? "" : '<input inputmode="decimal" class="wQty" data-w="qty" data-k="wq|'+key+'" value="'+(q.q > 0 ? esc(nfmt(q.q, 1)) : "")+'" placeholder="0" aria-label="How much?">')+
+      '<select data-w="unit" data-k="wu|'+key+'" aria-label="Measured in">'+[["job", "the whole job"], ...Object.entries(UNIT_WORD)].map(([k, n]) => '<option value="'+k+'"'+(k===q.unit ? " selected" : "")+'>'+n+'</option>').join("")+'</select></span></div>' : q.unit==="job" ? "" : '<label class="wF">How much? <span class="wRow"><input inputmode="decimal" class="wQty" data-w="qty" data-k="wq|'+key+'" value="'+(q.q > 0 ? esc(nfmt(q.q, 1)) : "")+'" placeholder="0"> <span>'+unitWord(q.unit)+'</span>'+(q.linked ? '<i class="pTag">from the plan</i>' : "")+'</span></label>')+
+    '<label class="wF">What will you do here? <small>The customer reads this.</small><textarea rows="3" data-w="text" data-k="wt|'+key+'" placeholder="'+esc(tr("Write it your way. Example: We will clean the beds and put fresh mulch."))+'">'+esc(w.text||"")+'</textarea></label>'+
+    '<div class="wF">What is included <small>Work, a material, a delivery… anything. The price is optional.</small></div>'+vis.map(l => '<div class="wItem" data-id="'+esc(l.id)+'"><span>✓</span><input data-w="say" data-k="ws|'+esc(l.id)+'" value="'+esc(sayOf(l))+'" aria-label="Item">'+(l.src===MINE && !l.sub ? '<span class="wMoney"><input data-w="iq" data-k="iq|'+esc(l.id)+'" inputmode="decimal" value="'+esc(nfmt(l.qty || 1, 2))+'" aria-label="How many" title="How many"> × $<input data-w="ip" data-k="ip|'+esc(l.id)+'" inputmode="decimal" value="'+(l.ask > 0 ? esc(l.ask.toFixed(2)) : "")+'" placeholder="0.00" aria-label="Price of each one" title="Price of each one"></span>' : "")+'<button class="btn" data-w="outitem">✕ Remove</button></div>').join("")+
+    '<div class="wAdd"><input data-w="newitem" data-k="wi|'+key+'" placeholder="Add something else…" aria-label="Add something else"><span class="wMoney"><input data-w="newqty" inputmode="decimal" placeholder="1" aria-label="How many" title="How many"> × $<input data-w="newprice" inputmode="decimal" placeholder="0.00" aria-label="Price of each one" title="Price of each one"></span><button class="btn primary" data-w="add">＋ Add</button></div>'+
+    '<div class="wBtns"><button class="btn primary" data-w="close">✓ Done</button><button class="btn" data-w="save">★ Save for next time</button><button class="btn" data-w="out">🗑 Take out this work</button></div></div>';
+}
 function renderProp(){
-  const P = EST.proposal, C = company(), cl = EST.job.client, t = totals();
-  if(!P.number){ P.number = "P-"+today().replace(/-/g, "")+"-"+String(Math.floor(Math.random()*90)+10); }
+  const P = EST.proposal, C = company(), cl = EST.job.client, t = totals(), list = areas(), own = ownScope(), k01 = propEs() ? 1 : 0;
+  if(!P.number){ P.number = "P-"+today().replace(/-/g, "")+"-"+String(Math.floor(Math.random()*900)+100); }
   if(!P.date) P.date = today();
   if(!P.terms) P.terms = PROP_TEXT.terms[0];
-  propTexts();
+  propTexts(); P.intro = P.intro || PROP_TEXT.intro[k01]; P.exclusions = P.exclusions || PROP_TEXT.exclusions[k01];
   addressFromName();
-  if(EST.lines.length && (!P.scope || P.scope===P.autoScope)) templateScope();   // written from the price, and it follows it until he edits it
+  if(openArea && !list.includes(openArea)) openArea = "";
+  const more = notInPrice(), canUndo = propUndo.est===EST && propUndo.length > 0;
   const f = (k, label, ph) => '<label class="eF">'+label+'<input data-p="'+k+'" value="'+esc(P[k])+'" placeholder="'+esc(ph||"")+'"></label>';
   const ta = (k, label, rows, ph) => '<label class="eF">'+label+'<textarea data-p="'+k+'" rows="'+rows+'" placeholder="'+esc(tr(ph||""))+'">'+esc(P[k])+'</textarea></label>';
   const co = (k, l) => '<label class="eF">'+l+'<input data-c="'+k+'" value="'+esc(C[k])+'"></label>';
-  const show = [["lump", "One price"], ["sections", "Each work"], ["items", "Every item"]];
-  $("eMain").innerHTML = `<div class="ePropWrap"><div>
-    <div class="pNote" id="ePrMiss"></div>
-    <div class="eCard"><h3>Customer</h3><div class="eGrid g2">
-      <label class="eF wide">Name<input data-cl="name" value="${esc(cl.name)}"></label>
-      <label class="eF">Email<input data-cl="email" value="${esc(cl.email)}"></label><label class="eF">Phone<input data-cl="phone" value="${esc(cl.phone)}"></label>
-      <label class="eF wide">Job address<input data-job="address" value="${esc(EST.job.address)}"></label>
-      <label class="eF">City<input data-job="city" value="${esc(EST.job.city)}"></label><div class="eGrid g2"><label class="eF">State<input data-job="state" value="${esc(EST.job.state)}" maxlength="20"></label><label class="eF">Zip<input data-job="zip" value="${esc(EST.job.zip)}" inputmode="numeric" maxlength="10"></label></div></div></div>
-    <details class="eCard" id="eCo" ${C.name ? "" : "open"}><summary><b${C.name ? " data-nt" : ""}>${C.name ? esc(C.name) : "Your company"}</b> <span class="eSrc">${C.name ? "your company — change" : "once, for every proposal"}</span></summary><div class="eGrid g2" style="margin-top:10px">
+  const show = [["lump", "Only the total"], ["sections", "Price of each area"], ["items", "Price of every item"]];
+  $("eMain").innerHTML = `<div class="wWrap"><div class="wMain">
+    <section class="wCard wTell"><h2><i>1</i> ${list.length ? "Want to change something? Say it here" : "Tell me about the job"}</h2>
+      <p>${list.length ? "Example: “add edging around the beds, take out the fence, the sod is $6,500”." : "Write it like you would tell a friend. Spelling doesn't matter. Example: “New sod in the front, 1,200 feet. 3 inches of mulch in the beds. 10 boxwoods along the walk. Clean up at the end.”"}</p>
+      <textarea id="wAsk" rows="${list.length ? 2 : 5}" placeholder="${esc(tr("Write here…"))}">${esc(P.ask)}</textarea>
+      <button class="btn primary wBig" id="wGo">${list.length ? (aiOn() ? "✨ Make the change" : "Make the change") : aiOn() ? "✨ Make my proposal" : "Make my proposal"}</button>
+      <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div>${askNoteHTML()}</section>
+    <section class="wCard"><h2><i>2</i> Work areas <span class="sp"></span>${canUndo ? '<button class="btn" id="wUndo">↶ Undo</button>' : ""}</h2>
+      ${own ? '<div class="pNote">This proposal shows the text you wrote before. <button class="btn" id="wOwnOff">Show the work areas instead</button>'+ta("scope", "Your text", 8)+'</div>' : P.own==="no" && P.scope ? '<p><button class="btn" id="wOwnOn">Go back to the text I wrote</button></p>' : ""}
+      ${mismatchNote()}
+      ${more.length ? '<div class="pNote">You measured this on the plan: <b data-nt>'+more.map(c => esc(c.name)).join(", ")+'</b> <button class="btn primary" id="wPlan">＋ Put it in</button></div>' : ""}
+      ${list.length ? list.map((g, i) => areaCard(g, i, t)).join("") : '<p class="wEmpty">Nothing here yet. Write about the job above, or add the work with this button:</p>'}
+      <button class="btn wBig wNew" id="wNew">＋ Add a work area</button></section>
+    <section class="wCard"><h2><i>3</i> Your customer</h2><div class="eGrid g2">
+      <label class="eF wide">Name<input data-cl="name" value="${esc(cl.name)}" autocomplete="off"></label>
+      <label class="eF">Phone<input data-cl="phone" value="${esc(cl.phone)}" inputmode="tel" autocomplete="off"></label><label class="eF">Email<input data-cl="email" value="${esc(cl.email)}" inputmode="email" autocomplete="off"></label>
+      <label class="eF wide">Address of the job<input data-job="address" value="${esc(EST.job.address)}" autocomplete="off"></label>
+      <label class="eF">City<input data-job="city" value="${esc(EST.job.city)}"></label><div class="eGrid g2"><label class="eF">State<input data-job="state" value="${esc(EST.job.state)}" maxlength="20"></label><label class="eF">Zip<input data-job="zip" value="${esc(EST.job.zip)}" inputmode="numeric" maxlength="10"></label></div></div></section>
+    <details class="wCard" id="eCo" ${C.name ? "" : "open"}><summary><b${C.name ? " data-nt" : ""}>${C.name ? esc(C.name) : "Your company"}</b> <span class="eSrc">${C.name ? "your company, logo and colour — change" : "you fill this in only once"}</span></summary><div class="eGrid g2" style="margin-top:12px">
       <label class="eF wide">Company name<input data-c="name" value="${esc(C.name)}"></label>${co("phone", "Phone")}${co("email", "Email")}${co("address", "Address")}${co("license", "License #")}${co("web", "Website")}
       <label class="eF">Logo<input type="file" id="eLogo" accept="image/png,image/jpeg,image/svg+xml,image/webp"></label>
       <label class="eF">Colour<input type="color" data-c="color" value="${esc(/^#[0-9a-f]{6}$/i.test(C.color) ? C.color : "#0B7A47")}"></label></div></details>
-    <div class="eCard"><h3>The customer sees</h3><div class="pSeg" id="ePrLang" data-nt style="margin-bottom:8px"><button data-l="en"${propEs() ? "" : ' class="on"'}>English</button><button data-l="es"${propEs() ? ' class="on"' : ""}>Español</button></div><div class="pSeg" id="ePrShow">${show.map(([k, n]) => '<button data-show="'+k+'"'+(P.show===k ? ' class="on"' : "")+'>'+n+'</button>').join("")}</div></div>
-    <details class="eCard" id="eTxt"><summary><b>Change the words</b> <span class="eSrc">scope, payments, terms</span></summary>
-      <div class="eRow" style="margin:10px 0"><button class="btn" id="ePrAi">${aiOn() ? "✨ Write the scope with AI" : "↻ Write the scope again from the price"}</button></div>
-      <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div>
+    <details class="wCard" id="eTxt"><summary><b>More options</b> <span class="eSrc">payments, warranty, terms, date</span></summary>
+      <div class="eGrid g3" style="margin-top:10px">${f("deposit", "Deposit %")}${f("progress", "Progress %")}${f("final", "At the end %")}</div>
       ${ta("intro", "Introduction", 3)}
-      ${ta("scope", "Scope of work (## starts a title, - a bullet)", 9)}
       ${ta("exclusions", "Not included (one per line)", 4)}
       ${ta("schedule", "Schedule", 2, "Start within 2 weeks of the signed proposal and deposit.")}
-      <div class="eGrid g3">${f("deposit", "Deposit %")}${f("progress", "Progress %")}${f("final", "At the end %")}</div>
       ${ta("warranty", "Warranty", 2, "Plants guaranteed for one year when watered as instructed.")}
       ${ta("terms", "Terms", 5)}
       <div class="eGrid g3">${f("number", "Proposal #")}${f("date", "Date")}${f("valid", "Valid (days)")}</div>
       <label class="eF">Billing address, if different<input data-cl="address" value="${esc(cl.address)}"></label></details>
     </div>
-    <div><div class="eRow pSend"><span class="pSendT">${money(t.price)}</span><span class="sp"></span>
-      <button class="btn" id="ePrCopy">Copy text</button><button class="btn" id="ePrMail">✉️ Email</button><button class="btn primary big" id="ePrPrint">Save as PDF / Print</button></div>
-      <iframe id="ePrev" title="Proposal preview"></iframe></div></div>`;
+    <div class="wSide"><section class="wCard${list.length || own ? "" : " none"}"><h2><i>4</i> Look at it and send it <span class="sp"></span><span class="pSendT">${money(t.price)}</span></h2>
+      <div class="pNote" id="ePrMiss"></div>
+      <div class="wPick"><div class="pSeg" id="ePrLang" data-nt><button data-l="en"${k01 ? "" : ' class="on"'}>English</button><button data-l="es"${k01 ? ' class="on"' : ""}>Español</button></div>
+      <div class="pSeg" id="ePrShow">${show.map(([k, n]) => '<button data-show="'+k+'"'+(P.show===k ? ' class="on"' : "")+'>'+n+'</button>').join("")}</div></div>
+      <div class="wBtns"><button class="btn primary wBig" id="ePrPrint">🖨️ Save as PDF / Print</button><button class="btn" id="ePrMail">✉️ Email</button><button class="btn" id="ePrCopy">Copy text</button></div>
+      <iframe id="ePrev" title="Proposal preview"></iframe></section></div></div>`;
   const root = $("eMain");
   const miss = () => {   // what's still missing, said while he types
     const c = company(), none = [...totals().gprice].filter(([, p]) => !(p > 0)).map(([g]) => g);
@@ -1464,7 +1748,7 @@ function renderProp(){
     const el = $("ePrMiss"); if(!el) return;
     const off = countMismatches();
     el.className = "pNote"+(m.length || none.length || off.length || !EST.lines.length ? " warn" : " ok");
-    el.innerHTML = (off.length ? "⚠️ <b>Counts that don't match the plan:</b> <span data-nt>"+esc(off.map(x => x.c.name+" ("+x.marked+" marked, plan says "+x.plan+")").join(", "))+".</span> " : "")+(!EST.lines.length ? "There's no price yet. Go back to <b>1 · Price</b> first." : (none.length ? "<b>No price yet:</b> <span data-nt>"+esc(none.join(", "))+".</span> " : "")+(m.length ? "<b>Missing:</b> <span data-nt>"+esc(m.map(tr).join(", "))+".</span>" : none.length || off.length ? "" : "✓ <b>Ready to send.</b>"));
+    el.innerHTML = (off.length ? "⚠️ <b>Counts that don't match the plan:</b> <span data-nt>"+esc(off.map(x => x.c.name+" ("+x.marked+" marked, plan says "+x.plan+")").join(", "))+".</span> " : "")+(!EST.lines.length ? "There's no work in it yet. Start with step 1." : (none.length ? "<b>No price yet:</b> <span data-nt>"+esc(none.join(", "))+".</span> " : "")+(m.length ? "<b>Missing:</b> <span data-nt>"+esc(m.map(tr).join(", "))+".</span>" : none.length || off.length ? "" : "✓ <b>Ready to send.</b>"));
   };
   root.querySelectorAll("[data-p]").forEach(i => { i.oninput = () => { P[i.dataset.p] = ["valid", "deposit", "progress", "final"].includes(i.dataset.p) ? num(i.value) : i.value; changed(); prevSoon(); }; });
   root.querySelectorAll("[data-c]").forEach(i => { i.oninput = () => { const c = company(); c[i.dataset.c] = i.value; lsSet(LS.company, c); miss(); prevSoon(); }; });
@@ -1477,12 +1761,123 @@ function renderProp(){
     if(file.size > 400*1024){ say("Use a logo under 400 KB"); return; }
     const rd = new FileReader(); rd.onload = () => { if(/^data:image\/(png|jpeg|webp|svg\+xml);base64,/.test(rd.result)){ const c = company(); c.logo = rd.result; lsSet(LS.company, c); prevNow(); } }; rd.readAsDataURL(file);
   };
-  $("ePrAi").onclick = aiScope;
   const gate = () => typeof window.__trialExportGate!=="function" || window.__trialExportGate();
   $("ePrPrint").onclick = () => { if(!gate()) return; prevNow(); const w = $("ePrev").contentWindow; setTimeout(() => { w.focus(); w.print(); }, 150); };
   $("ePrMail").onclick = () => { if(gate()) mailProposal(); };
   $("ePrCopy").onclick = async () => { if(!gate()) return; try{ await navigator.clipboard.writeText(proposalText()); say("Proposal text copied"); }catch{ say("Couldn't copy — select the text in the preview instead"); } };
-  miss(); prevNow();
+  wireAreas(root); wireMismatch(); miss(); prevNow();
+  if(askFocus){ const el = root.querySelector('[data-k="'+CSS.escape(askFocus)+'"]'); askFocus = ""; if(el){ el.focus(); if(el.select) el.select(); el.closest(".wArea").scrollIntoView({block:"nearest"}); } }
+}
+function wireAreas(root){
+  const P = EST.proposal, done = () => { changed(); redraw(); }, gOf = e => { const x = e.target.closest(".wArea"); return x ? x.dataset.g : ""; };
+  $("wAsk").oninput = () => { P.ask = $("wAsk").value; changed(); };
+  $("wGo").onclick = runAsk;
+  $("wNew").onclick = pickArea;
+  if($("wUndo")) $("wUndo").onclick = () => { undoProp(); done(); };
+  if($("wPlan")) $("wPlan").onclick = () => { keepUndo(); buildFromTakeoff(); done(); };
+  if($("wOwnOff")) $("wOwnOff").onclick = () => { P.own = "no"; done(); };
+  if($("wOwnOn")) $("wOwnOn").onclick = () => { P.own = ""; done(); };
+  const put = (box) => {   // the "Add something else" box of an area
+    const g = box.dataset.g, i = box.querySelector('[data-w="newitem"]'), p = num(String(box.querySelector('[data-w="newprice"]').value).replace(/[$,]/g, "")); if(!i.value.trim()){ i.focus(); return; }
+    keepUndo(); addItem(g, i.value, p, num(String(box.querySelector('[data-w="newqty"]').value).replace(/,/g, ""))); askFocus = "wi|"+g; done();
+  };
+  root.addEventListener("input", e => { const g = gOf(e); if(g && e.target.dataset.w==="text"){ needWork(g).text = e.target.value.slice(0, 2000); changed(); prevSoon(); } });
+  root.addEventListener("change", e => {
+    const i = e.target, a = i.dataset.w, g = gOf(e); if(!g || !["name", "price", "qty", "say", "unit", "iq", "ip"].includes(a)) return;
+    keepUndo(); const v = Math.max(0, num(String(i.value).replace(/[$,\s]/g, "")));
+    if(a==="name") i.closest(".wArea").dataset.g = renameArea(g, i.value);
+    if(a==="price") areaPrice(g, i.value.trim()==="" ? null : v);
+    if(a==="qty") areaQty(g, v);
+    if(a==="unit"){ const w = needWork(g); if(w.price!=null) areaPrice(g, r2(totals().gprice.get(g) || 0)); w.unit = i.value; w.key = w.key || "custom"; askFocus = i.value==="job" ? "" : "wq|"+g; }
+    if(a==="iq" || a==="ip"){ const l = lineById(i.closest(".wItem").dataset.id), was = askOf(l); if(a==="iq"){ l.qty = v || 1; l.unit = l.qty===1 ? "LS" : "EA"; } else l.ask = v; moveAsk(g, r2(askOf(l) - was)); }
+    if(a==="say"){ const l = lineById(i.closest(".wItem").dataset.id); if(l) l.say = i.value.trim().slice(0, 300); }
+    done();
+  });
+  root.addEventListener("keydown", e => { if(e.key!=="Enter" || !e.target.matches(".wArea input")) return; e.preventDefault(); if(/^new/.test(e.target.dataset.w)) put(e.target.closest(".wArea")); else e.target.blur(); });
+  root.addEventListener("click", e => {
+    const b = e.target.closest("button[data-w]"), g = gOf(e); if(!b || !g) return;
+    const a = b.dataset.w;
+    if(a==="open"){ openArea = g; done(); }
+    if(a==="close"){ openArea = ""; done(); }
+    if(a==="add") put(b.closest(".wArea"));
+    if(a==="save"){ saveMyWork(g); say(g+" ★ "+tr("saved — find it in “Add a work area”")); }
+    if(a==="up"){ keepUndo(); const l = areas(), i = l.indexOf(g); if(i > 0){ l.splice(i-1, 0, l.splice(i, 1)[0]); EST.lines = l.flatMap(linesOf); } done(); }
+    if(a==="out"){ keepUndo(); takeOut(g); done(); say(g+" — "+tr("taken out. Press ↶ Undo to bring it back"), 6000); }
+    if(a==="outitem"){
+      const id = b.closest(".wItem").dataset.id; keepUndo(); moveAsk(g, -askOf(lineById(id)));
+      if(linesOf(g).length > 1) EST.lines = EST.lines.filter(l => l.id!==id); else { const w = needWork(g), l = lineById(id); if(w.price==null){ const p = totals().gprice.get(g); if(p > 0) areaPrice(g, r2(p)); } Object.assign(l, {desc:g, say:"", src:"", ask:0, qty:1, mat:0, hrs:0, equip:0, sub:0}); }
+      done(); say(tr("Taken out. Press ↶ Undo to bring it back"), 5000);
+    }
+  });
+}
+// ＋ Add a work area: one press and it's in, ready to fill
+function pickArea(){
+  let b = $("wPickBack");
+  if(!b){ b = document.createElement("div"); b.className = "eBack"; b.id = "wPickBack"; document.body.appendChild(b); b.addEventListener("mousedown", e => { if(e.target===b) b.classList.remove("open"); }); b.addEventListener("keydown", e => { if(e.key==="Escape"){ e.stopPropagation(); b.classList.remove("open"); } }); }
+  const mine = myWorks();
+  b.innerHTML = `<div class="eModal wPickM"><h3>What do you want to add?</h3>
+    <div class="wOwn"><button class="tplBtn" data-tpl="custom"><span>✏️</span><b>My own work</b><small>Write it your way, with your price</small></button><button class="tplBtn" data-tpl="mat"><span>📦</span><b>A material or anything else</b><small>Bags, plants, a machine, a delivery… how many and the price</small></button></div>
+    ${mine.length ? '<h4>Saved by you</h4><div class="tplGrid">'+mine.map((x, i) => '<div class="wMine"><button class="tplBtn" data-my="'+i+'"><span>★</span><span data-nt>'+esc(x.name)+'</span></button><button class="x" data-mydel="'+i+'" title="Delete from your saved works" aria-label="Delete from your saved works">✕</button></div>').join("")+'</div>' : ""}<h4>Or start from a common work</h4>
+    <div class="tplGrid">${Object.entries(TEMPLATES).filter(([k]) => k!=="custom").map(([k, T]) => '<button class="tplBtn" data-tpl="'+k+'"><span>'+T.icon+'</span>'+esc(tn(T))+'</button>').join("")}</div>
+    <div class="actions"><button class="btn" id="wPickX">Close</button></div></div>`;
+  $("wPickX").onclick = () => b.classList.remove("open");
+  b.onclick = e => {
+    const d = e.target.closest("[data-mydel]"), x = e.target.closest("[data-my]"), k = e.target.closest("[data-tpl]");
+    if(d){ const n = mine[+d.dataset.mydel].name; if(window.confirm(tr("Delete this saved work?")+"\n"+n)){ lsSet(MYW, myWorks().filter(y => y.name!==n)); pickArea(); } return; }
+    if(!x && !k) return;
+    keepUndo(); askNote = null;
+    const own = k && /^(custom|mat)$/.test(k.dataset.tpl), g = x ? useMyWork(mine[+x.dataset.my]) : newArea(k.dataset.tpl==="mat" ? tr("Materials") : "", own ? "custom" : k.dataset.tpl, 0);
+    openArea = g; askFocus = (k && k.dataset.tpl==="mat" ? "wi|" : own ? "wn|" : workQty(g).unit==="job" ? "wp|" : "wq|")+g;
+    b.classList.remove("open"); changed(); renderTab();
+  };
+  b.classList.add("open"); const first = b.querySelector(".tplBtn"); if(first) first.focus();
+}
+
+// ======================= Projects: everything saved, and starting something new with or without a plan =======================
+const INFO = "pt.projinfo", infoKey = n => String(n||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\.json$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+const hasAnything = () => measurements.length > 0 || categories.length > 0 || docs.length > 0 || hasWork();
+function noteProject(){   // what each saved project has, remembered on this computer for the list
+  if(!hasAnything()) return; const k = infoKey(defaultProjectName()), all = lsGet(INFO, {}) || {}; delete all[k];
+  all[k] = {c:EST.job.client.name, p:Math.round(totals().price), w:areas().length, d:docs.length, m:measurements.length, g:measurements.some(m => m.src==="map")};
+  const ks = Object.keys(all); for(const x of ks.slice(0, Math.max(0, ks.length-300))) delete all[x]; lsSet(INFO, all);
+}
+function infoChips(x){
+  if(!x) return ""; const c = (cls, t, nt) => '<i class="hChip '+cls+'"'+(nt ? " data-nt" : "")+'>'+t+'</i>';
+  return (x.c ? c("", "👤 "+esc(x.c), 1) : "")+(x.d ? c("", "📐 Plan") : "")+(x.g ? c("", "🗺️ Map") : "")+(x.p > 0 ? c("money", "💲 "+esc(money(x.p).replace(/\.00$/, "")), 1) : x.w ? c("", "💲 Estimate") : "");
+}
+const projChips = name => { const h = infoChips((lsGet(INFO, {}) || {})[infoKey(name)]); return h ? '<div class="hChips">'+h+'</div>' : ""; };
+let pendingStart = null;
+function drawNow(){   // the project that's open, at the top of the Projects screen
+  const box = $("hNow"); if(!box) return; const has = hasAnything(); $("cloudBack").classList.toggle("noNow", !has); if(!has){ box.innerHTML = ""; return; }
+  const x = {c:EST.job.client.name, p:Math.round(totals().price), w:areas().length, d:docs.length, g:measurements.some(m => m.src==="map")};
+  box.innerHTML = '<div class="hOpen"><div><small>Open now</small><b data-nt>'+esc(defaultProjectName())+'</b><div class="hChips">'+infoChips(x)+'</div></div><button class="btn primary" id="hBack">Keep working →</button></div>';
+  $("hBack").onclick = () => { closeModal("cloudBack"); if(alone() && !panelOpen()) openPanel("prop"); };
+}
+async function startNew(kind){
+  if(typeof viewBlocked==="function" && viewBlocked()) return;
+  if(hasAnything() && window.__trialGate && !window.__trialGate("project")) return;   // the free trial has its number of projects
+  const run = () => {
+    closeModal("cloudBack"); closePanel();
+    if(kind==="prop"){ openPanel("prop"); if($("wAsk")) $("wAsk").focus(); }
+    else if(kind==="map"){ setMode("map"); setTimeout(() => { const a = $("addrInput"); if(a) a.focus(); }, 120); }
+    else { setMode("pdf"); $("fileInput").click(); }
+  };
+  if(!hasAnything()) return run();
+  if(typeof cloudOn==="function" && cloudOn()){   // the open project goes to the cloud first, without questions
+    let ok = !window.__isDirty; if(!ok){ say(tr("Saving your project first…")); try{ ok = await window.__cloudQuickSave(true); }catch{} }
+    if(ok){ resetProject(); return run(); }
+  }
+  pendingStart = run; closeModal("cloudBack"); if(typeof askNewProject==="function") askNewProject();
+}
+function wireShell(){
+  const nav = $("mainNav"); if(!nav) return;
+  // Plan and Map leave the price and the proposal; every tab leaves the project list
+  nav.addEventListener("click", e => { const b = e.target.closest("button"); if(!b) return; if(b.id!=="tbOpen") closeModal("cloudBack"); if(b.id==="modePdf" || b.id==="modeMap") closePanel(); }, true);
+  document.querySelectorAll("#cloudBack [data-start]").forEach(b => b.onclick = () => startNew(b.dataset.start));
+  if($("newCancel")) $("newCancel").addEventListener("click", () => { pendingStart = null; });
+  if(typeof openCloud==="function"){ const o = openCloud; openCloud = function(){ const r = o.apply(this, arguments); drawNow(); return r; }; $("cloudMenuOpen").onclick = () => { if(typeof closePops==="function") try{ closePops(); }catch{} openCloud(); }; }
+  if(typeof setCloudSaving==="function"){ const o = setCloudSaving; setCloudSaving = function(on, ok){ const r = o.apply(this, arguments); if(!on && ok) try{ noteProject(); }catch{} return r; }; }
+  if(typeof showDoc==="function"){ const o = showDoc; showDoc = function(){ if(panelOpen()) closePanel(); return o.apply(this, arguments); }; }   // a plan being opened is a plan being looked at
 }
 let prevT = 0;
 function prevSoon(){ clearTimeout(prevT); prevT = setTimeout(prevNow, 350); }
@@ -1517,8 +1912,20 @@ function proposalHTML(){
   const logo = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(C.logo||"") ? '<img src="'+C.logo+'" style="max-height:70px;max-width:220px">' : "";
   const lines = s => esc(s).replace(/\n/g, "<br>");
   const validTo = (() => { const d = new Date(P.date || today()); if(isNaN(d)) return ""; d.setDate(d.getDate() + (P.valid||30)); return d.toISOString().slice(0, 10); })();
-  let pricing = "";
-  if(P.show==="items"){
+  const own = ownScope(); let pricing = "", work = "";
+  if(!own) for(const x of sections){   // one block for each work area: its price, its words and what's included
+    const g = x.group, w = workOf(g) || {}, v = t.groups.get(g) || 0, amt = amountText(g), vis = visItems(g); let inside = "";
+    if(P.show==="items" && v > 0){
+      const rows = linesOf(g).map(l => { const c = lineCost(l), tx = EST.rates.taxOn && l.tax!==false ? c.mat*EST.rates.tax/100 : 0; return c.total ? '<tr><td>'+esc(l.say || custName(l))+'</td><td class="n">'+(lineUnit(l)==="LS" ? "" : nfmt(c.q, 1)+' '+esc(lineUnit(l)))+'</td><td class="n">'+money((c.total+tx)*x.price/v)+'</td></tr>' : sayOf(l) && (l.say || vis.includes(l)) ? '<tr><td>'+esc(sayOf(l))+'</td><td></td><td class="n">'+px("included")+'</td></tr>' : ""; }).join("");
+      inside = '<table class="it"><thead><tr><th>'+px("Item")+'</th><th class="n">'+px("Quantity")+'</th><th class="n">'+px("Amount")+'</th></tr></thead><tbody>'+rows+'</tbody></table>';
+    } else if(vis.length && !(vis.length===1 && sayQty(vis[0]).toLowerCase()===g.toLowerCase())) inside = '<ul>'+vis.map(l => '<li>'+esc(sayQty(l))+'</li>').join("")+'</ul>';
+    if(P.show==="items" && !(v > 0)){   // items typed with their own price
+      const mine = vis.filter(l => askOf(l) > 0), sum = r2(mine.reduce((n, l) => n+askOf(l), 0));
+      if(mine.length && Math.abs(sum-x.price) < 0.01) inside = '<table class="it"><thead><tr><th>'+px("Item")+'</th><th class="n">'+px("Quantity")+'</th><th class="n">'+px("Amount")+'</th></tr></thead><tbody>'+vis.map(l => '<tr><td>'+esc(sayOf(l))+'</td><td class="n">'+(l.src===MINE && l.qty!==1 ? nfmt(l.qty, 2)+" × "+money(l.ask) : "")+'</td><td class="n">'+(askOf(l) > 0 ? money(askOf(l)) : px("included"))+'</td></tr>').join("")+'</tbody></table>';
+    }
+    work += '<div class="area"><div class="ah"><h3>'+esc(gName(g))+(amt ? ' <span>— '+esc(amt)+'</span>' : "")+'</h3>'+(P.show!=="lump" && x.price > 0 ? '<b>'+money(x.price)+'</b>' : "")+'</div>'+(w.text ? '<p>'+lines(w.text)+'</p>' : "")+inside+'</div>';
+  }
+  if(!own); else if(P.show==="items"){
     const rows = [];
     for(const [g, p] of t.gprice){
       const v = t.groups.get(g) || 0, wq = workQty(g);
@@ -1529,7 +1936,7 @@ function proposalHTML(){
   } else if(P.show==="sections"){
     pricing = '<table><thead><tr><th>'+px("Section")+'</th><th class="n">'+px("Amount")+'</th></tr></thead><tbody>'+sections.map(s => '<tr><td>'+esc(gName(s.group))+'</td><td class="n">'+money(s.price)+'</td></tr>').join("")+'</tbody></table>';
   }
-  const scope = scopeBlocks(P.scope).map(b => (b.title ? '<h3>'+esc(b.title)+'</h3>' : "")+'<ul>'+b.lines.map(x => '<li>'+esc(x.replace(/^[-•*]\s*/, ""))+'</li>').join("")+'</ul>').join("");
+  const scope = !own ? work : scopeBlocks(P.scope).map(b => (b.title ? '<h3>'+esc(b.title)+'</h3>' : "")+'<ul>'+b.lines.map(x => '<li>'+esc(x.replace(/^[-•*]\s*/, ""))+'</li>').join("")+'</ul>').join("");
   const excl = String(P.exclusions||"").split("\n").map(x => x.trim().replace(/^[-•*]\s*/, "")).filter(Boolean);
   const pay = [[px("Deposit on acceptance"), P.deposit], [px("Progress payment"), P.progress], [px("On completion"), P.final]].filter(p => p[1] > 0);
   return `<!DOCTYPE html><html lang="${propEs() ? "es" : "en"}"><head><meta charset="utf-8"><title>${esc(px("Proposal")+" "+P.number)}</title><style>
@@ -1548,6 +1955,7 @@ function proposalHTML(){
   .total span{font-size:9pt; font-weight:600; color:#555; display:block;}
   .sig{display:flex; gap:30px; margin-top:34px;} .sig div{flex:1; font-size:9.5pt; color:#444;} .sig .ln{border-bottom:1px solid #333; height:34px; margin-bottom:4px;}
   .small{font-size:9pt; color:#555;} .avoid{page-break-inside:avoid;}
+  .area{border-bottom:1px solid #e4e4e4; padding:4px 0 6px;} .area p{margin:4px 0 6px;} .ah{display:flex; justify-content:space-between; gap:16px; align-items:baseline; page-break-after:avoid;} .ah h3{font-size:12pt; margin:8px 0 2px;} .ah h3 span{font-weight:400; font-size:9.5pt; color:#666;} .ah b{white-space:nowrap; font-size:12pt;}
   </style></head><body>
   <div class="top"><div class="co">${logo}<b>${esc(C.name || px("Your company name"))}</b>${lines([C.address, [C.phone, C.email].filter(Boolean).join(" · "), C.web, C.license ? px("License #")+" "+C.license : ""].filter(Boolean).join("\n"))}</div>
     <div><h1>${px("PROPOSAL")}</h1><div class="meta">#${esc(P.number)}<br>${px("Date")}: ${esc(P.date)}${validTo ? "<br>"+px("Valid until")+": "+esc(validTo) : ""}</div></div></div>
@@ -1555,7 +1963,7 @@ function proposalHTML(){
     <div><div class="lbl">${px("Project")}</div>${lines([(typeof projectName!=="undefined" && projectName) || "", J.address, [J.city, J.state, J.zip].filter(Boolean).join(", ")].filter(Boolean).join("\n"))}</div></div>
   ${P.intro ? "<p>"+lines(P.intro)+"</p>" : ""}
   ${scope ? "<h2>"+px("Scope of work")+"</h2>"+scope : ""}
-  <div class="avoid"><h2>${px("Investment")}</h2>${pricing}
+  <div class="avoid">${own ? "<h2>"+px("Investment")+"</h2>"+pricing : ""}
   <div class="total"><div><span>${px("Total price")}${EST.rates.taxOn && EST.rates.tax ? " "+px("(tax included)") : ""}</span>${money(t.price)}</div></div></div>
   ${pay.length ? '<h2>'+px("Payment schedule")+'</h2><table><tbody>'+pay.map(p => '<tr><td>'+esc(p[0])+' ('+nfmt(p[1], 0)+'%)</td><td class="n">'+money(t.price*p[1]/100)+'</td></tr>').join("")+'</tbody></table>' : ""}
   ${P.schedule ? "<h2>"+px("Schedule")+"</h2><p>"+lines(P.schedule)+"</p>" : ""}
@@ -1570,8 +1978,11 @@ function proposalText(){
   const P = EST.proposal, C = company(), {t, sections} = priceBySection();
   const out = [px("PROPOSAL")+" #"+P.number+" — "+P.date, C.name, "", px("Prepared for")+": "+(EST.job.client.name||""), px("Project")+": "+[EST.job.address, EST.job.city, EST.job.state].filter(Boolean).join(", "), ""];
   if(P.intro) out.push(P.intro, "");
-  if(P.scope) out.push(px("Scope of work").toUpperCase(), P.scope, "");
-  if(P.show!=="lump") out.push(px("Investment").toUpperCase(), ...sections.map(s => gName(s.group)+": "+money(s.price)));
+  if(!ownScope()){
+    out.push(px("Scope of work").toUpperCase(), "");
+    for(const x of sections){ const g = x.group, amt = amountText(g), w = workOf(g) || {}; out.push(gName(g)+(amt ? " — "+amt : "")+(P.show!=="lump" && x.price > 0 ? ": "+money(x.price) : ""), ...(w.text ? [w.text] : []), ...visItems(g).map(l => "- "+sayQty(l)), ""); }
+  } else out.push(px("Scope of work").toUpperCase(), P.scope, "");
+  if(ownScope() && P.show!=="lump") out.push(px("Investment").toUpperCase(), ...sections.map(s => gName(s.group)+": "+money(s.price)));
   out.push("TOTAL: "+money(t.price), "");
   if(P.exclusions) out.push(px("Exclusions").toUpperCase(), P.exclusions, "");
   if(P.schedule) out.push(px("Schedule").toUpperCase(), P.schedule, "");
@@ -1591,51 +2002,7 @@ function mailProposal(){
   say("Your email app opens — attach the PDF you saved with 🖨️ Print / Save as PDF", 7000);
   location.href = "mailto:"+encodeURIComponent(to)+"?subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(body);
 }
-async function aiScope(){
-  const err = $("eErr"); err.hidden = true;
-  if(!EST.lines.length && !categories.length){ err.textContent = "Build the estimate first — the scope is written from it."; err.hidden = false; return; }
-  const P = EST.proposal;
-  if(P.scope && P.scope!==P.autoScope && !confirmReplace()) return;
-  if(!aiOn()){ templateScope(); changed(); renderTab(); say("Scope written from your estimate lines — read it through and edit anything"); return; }
-  const stop = busy($("eBusy"), "Writing the scope of work");
-  try{ await scopeCore(); changed(); renderTab(); say("✨ Scope written — read it through and edit anything"); }
-  catch(e){ err.textContent = friendlyError(e); err.hidden = false; }
-  finally{ stop(); }
-}
-// without the AI: a plain scope from the estimate's sections and lines
 const custName = l => (propEs() && DESC_ES[l.desc] || l.desc).replace(/\s*\((labor|mano de obra)\)\s*$/i, "") || px("Item");
-function templateScope(){
-  const P = EST.proposal, out = [];
-  const groups = [...new Set(EST.lines.map(l => l.group || "General"))];
-  for(const g of groups){
-    const wq = workQty(g), bul = [];
-    for(const l of linesOf(g)){
-      const k = l.desc.toLowerCase().trim(), known = Object.prototype.hasOwnProperty.call(SAY, k), txt = known ? (propEs() && SAY_ES[SAY[k]] || SAY[k]) : custName(l);
-      if(!l.desc || !txt || (!known && l.hrs && !l.mat && !l.sub)) continue;
-      bul.push("- "+txt);
-    }
-    if(!bul.length) bul.push("- "+gName(g));
-    out.push("## "+gName(g)+(wq.unit==="job" || !wq.q ? "" : " — "+px("about")+" "+nfmt(wq.q, 0)+" "+(wq.unit==="SF" ? px("sq ft") : wq.unit==="LF" ? px("linear ft") : wq.unit==="EA" ? px("total") : wq.unit))+"\n"+bul.join("\n"));
-  }
-  const k = propEs() ? 1 : 0; P.intro = P.intro || PROP_TEXT.intro[k];
-  P.scope = P.autoScope = out.join("\n\n");
-  P.exclusions = P.exclusions || PROP_TEXT.exclusions[k];
-}
-async function scopeCore(){
-  if(!aiOn()){ templateScope(); return; }
-  const P = EST.proposal;
-    const items = EST.lines.length ? EST.lines.map(l => "["+(l.group||"General")+"] "+l.desc+" — "+nfmt(lineQty(l), 2)+" "+lineUnit(l)+(l.note ? " ("+l.note.slice(0, 160)+")" : ""))
-      : takeoffSummary().map(c => "["+c.name+"] "+c.qty+(c.notes ? " ("+c.notes+")" : ""));
-    const schema = S.obj({intro:S.str, scope:S.arr(S.obj({title:S.str, bullets:S.arr(S.str)})), exclusions:S.arr(S.str)});
-    const r = await askAI({maxTokens:8000, schema,
-      system:"You write clear, professional proposals for a contracting business to send to homeowners and property managers. Plain words a customer understands, specific quantities and materials, no prices (the proposal shows them separately), no promises the estimate doesn't support. One scope section per estimate section, 2–8 bullets each. Exclusions: the usual items not included for this kind of work (e.g. permits if not listed, rock removal, irrigation repairs, utility relocation). Keep the intro to 2 sentences. Don't mention a schedule, a warranty or a guarantee."+(propEs() ? " Write everything in Spanish as used in the United States." : ""),
-      content:[{type:"text", text:"Company: "+(company().name || "the contractor")+"\nCustomer: "+(EST.job.client.name || "the customer")+"\nProject: "+[(typeof projectName!=="undefined" && projectName) || "", EST.job.address, EST.job.city, EST.job.state].filter(Boolean).join(", ")+
-        "\nEstimate lines:\n"+items.join("\n")+"\n\nWrite the proposal text."}]});
-    const d = parseJSON(r.text);
-    P.intro = String(d.intro||""); P.scope = (d.scope||[]).map(s => "## "+s.title+"\n"+(s.bullets||[]).map(b => "- "+b).join("\n")).join("\n\n");
-    P.exclusions = (d.exclusions||[]).join("\n");
-}
-function confirmReplace(){ return window.confirm(tr(aiOn() ? "Replace the introduction, scope and exclusions you've written with the AI's version?" : "Replace the scope you've written with one made from the price?")); }
 
 // ======================= Spanish =======================
 const NAME_ES = {"Sod lawn":"Césped en rollo", "Seed lawn":"Césped de semilla", "Mulch beds":"Camas con mulch", "Plant shrubs":"Plantar arbustos", "Plant trees":"Plantar árboles", "Paver patio or walk":"Patio o camino de adoquines",
@@ -1667,7 +2034,7 @@ const PROP_ES = {"Item":"Concepto", "Quantity":"Cantidad", "Amount":"Importe", "
   "Proposal":"Propuesta", "PROPOSAL":"PROPUESTA", "Your company name":"Nombre de su empresa", "License #":"Licencia #", "Date":"Fecha", "Valid until":"Válida hasta", "Prepared for":"Preparada para", "Project":"Proyecto", "Customer name":"Nombre del cliente",
   "Scope of work":"Alcance del trabajo", "Investment":"Inversión", "Total price":"Precio total", "(tax included)":"(impuesto incluido)", "Payment schedule":"Plan de pagos", "Schedule":"Calendario", "Exclusions":"No incluye", "Warranty":"Garantía", "Terms & conditions":"Términos y condiciones",
   "Acceptance":"Aceptación", "Customer signature & date":"Firma del cliente y fecha", "Contractor":"Contratista", "& date":"y fecha", "PAYMENT":"PAGO", "deposit":"depósito", "progress":"avance", "on completion":"al terminar", "TERMS":"TÉRMINOS", "from":"de",
-  "about":"aprox.", "sq ft":"pies cuadrados", "linear ft":"pies lineales", "total":"en total"};
+  "included":"incluido", "cubic yards":"yardas cúbicas", "tons":"toneladas", "hours":"horas", "days":"días", "about":"aprox.", "sq ft":"pies cuadrados", "linear ft":"pies lineales", "total":"en total"};
 const PROP_TEXT = {
   intro:["Thank you for the opportunity to quote this work. This proposal describes what we will do and what it costs.", "Gracias por la oportunidad de cotizar este trabajo. Esta propuesta describe lo que haremos y lo que cuesta."],
   terms:["Work will be completed in a workmanlike manner according to standard practices. Any change to the scope above will be agreed in writing before the work is done and may change the price. Owner to provide access to the work area, water and electricity. Not responsible for damage to unmarked underground utilities, sprinkler lines or invisible fences.",
@@ -1676,6 +2043,9 @@ const PROP_TEXT = {
     ["Costo de permisos, salvo que esté listado", "Retiro de roca o escombros enterrados", "Reparaciones de riego, servicios públicos u otras cosas ocultas", "Trabajo no descrito en esta propuesta"].join("\n")]};
 // the screens (TerraTakeoff in Spanish)
 const SCREEN_ES = {
+  "📄 Proposal":"📄 Propuesta", "My costs (optional)":"Mis costos (opcional)", "← Close":"← Cerrar", "＋ New proposal":"＋ Propuesta nueva", "Tell me about the job":"Cuéntame del trabajo", "Want to change something? Say it here":"¿Quieres cambiar algo? Dilo aquí", "Example: “add edging around the beds, take out the fence, the sod is $6,500”.":"Ejemplo: “añade borde alrededor de las camas, quita la cerca, el césped es $6,500”.", "Write it like you would tell a friend. Spelling doesn't matter. Example: “New sod in the front, 1,200 feet. 3 inches of mulch in the beds. 10 boxwoods along the walk. Clean up at the end.”":"Escríbelo como se lo contarías a un amigo. No importa la ortografía. Ejemplo: “Césped nuevo al frente, 1,200 pies. 3 pulgadas de mulch en las camas. 10 boxwoods junto al paso. Limpieza al final.”", "Write here…":"Escribe aquí…", "✨ Make the change":"✨ Hacer el cambio", "Make the change":"Hacer el cambio", "✨ Make my proposal":"✨ Hacer mi propuesta", "Make my proposal":"Hacer mi propuesta", "Work areas":"Áreas de trabajo", "↶ Undo":"↶ Deshacer", "This proposal shows the text you wrote before.":"Esta propuesta muestra el texto que escribiste antes.", "Show the work areas instead":"Mostrar las áreas de trabajo", "Your text":"Tu texto", "Go back to the text I wrote":"Volver al texto que escribí", "Nothing here yet. Write about the job above, or add the work with this button:":"Todavía no hay nada. Cuenta el trabajo arriba, o añádelo con este botón:", "＋ Add a work area":"＋ Añadir un área de trabajo", "Your customer":"Tu cliente", "Address of the job":"Dirección del trabajo", "your company, logo and colour — change":"tu empresa, logo y color — cambiar", "you fill this in only once":"lo llenas una sola vez", "More options":"Más opciones", "payments, warranty, terms, date":"pagos, garantía, términos, fecha", "Look at it and send it":"Míralo y envíalo", "Only the total":"Solo el total", "Price of each area":"Precio por área", "Price of every item":"Precio de cada cosa", "🖨️ Save as PDF / Print":"🖨️ Guardar PDF / Imprimir", "There's no work in it yet. Start with step 1.":"Todavía no tiene trabajo. Empieza por el paso 1.", "Write what you're going to do first — a few words are enough.":"Primero escribe lo que vas a hacer; bastan unas palabras.", "✓ Added:":"✓ Añadido:", "✓ Changed:":"✓ Cambiado:", "After the job":"Después del trabajo", "what did it really cost you?":"¿cuánto te costó de verdad?", "Add up what you paid for materials, people and machines, and type it here. Only you see this.":"Suma lo que pagaste en materiales, gente y máquinas, y escríbelo aquí. Solo tú lo ves.", "Planned:":"Calculado:", "Real cost":"Costo real", "You really kept":"De verdad te quedó", "You really lost":"De verdad perdiste", "It cost what you planned.":"Costó lo que calculaste.", "It cost more than planned:":"Costó más de lo calculado:", "It cost less than planned:":"Costó menos de lo calculado:", "Counting only the works with a real cost typed.":"Cuenta solo los trabajos con costo real escrito.", "✓ Not included:":"✓ No incluido:", "✓ Taken out:":"✓ Quitado:", "Tell me how much:":"Dime cuánto:", "Type a price for:":"Escribe el precio de:", "The AI didn't answer, so your words were split into work areas. Check them.":"La IA no contestó, así que tus palabras se separaron en áreas de trabajo. Revísalas.", "Nothing was changed. Say it another way, or use the buttons below.":"No se cambió nada. Dilo de otra forma o usa los botones de abajo.", "Price":"Precio", "Name of this work area":"Nombre de esta área", "how much?":"¿cuánto?", "✏️ Change":"✏️ Cambiar", "🗑 Take out":"🗑 Quitar", "Move this work area up":"Subir esta área", "sq ft":"pies cuadrados", "linear ft":"pies lineales", "how many":"cuántos", "from the plan":"del plano", "What will you do here?":"¿Qué vas a hacer aquí?", "The customer reads this.":"Esto lo lee el cliente.", "Write it your way. Example: We will clean the beds and put fresh mulch.":"Escríbelo a tu manera. Ejemplo: Limpiaremos las camas y pondremos mulch nuevo.", "What is included":"Qué incluye", "✕ Remove":"✕ Quitar", "Add something else…":"Añade algo más…", "Add something else":"Añade algo más", "optional":"opcional", "Price, optional":"Precio, opcional", "✓ Done":"✓ Listo", "★ Save for next time":"★ Guardar para la próxima", "🗑 Take out this work":"🗑 Quitar este trabajo", "New work":"Trabajo nuevo", "saved — find it in “Add a work area”":"guardado: está en “Añadir un área de trabajo”", "taken out. Press ↶ Undo to bring it back":"quitado. Pulsa ↶ Deshacer para traerlo de vuelta", "Taken out. Press ↶ Undo to bring it back":"Quitado. Pulsa ↶ Deshacer para traerlo de vuelta", "Saved by you":"Guardados por ti", "Common works":"Trabajos comunes", "Delete this saved work?":"¿Borrar este trabajo guardado?", "Delete from your saved works":"Borrar de tus trabajos guardados", "Making your work areas":"Haciendo tus áreas de trabajo", "Working":"Trabajando",
+  "Main screens":"Pantallas principales", "All your projects, and starting a new one":"Todos tus proyectos y empezar uno nuevo", "Projects":"Proyectos", "Estimates":"Presupuesto", "Proposal":"Propuesta", "Measure on a PDF plan":"Medir en un plano PDF", "Measure on the map from above":"Medir en el mapa desde arriba", "What it costs you and what you charge":"Lo que te cuesta y lo que cobras", "What your customer gets — with or without a plan":"Lo que recibe tu cliente, con o sin plano", "📁 Projects…":"📁 Proyectos…", "📁 Projects":"📁 Proyectos", "📂 Open":"📂 Abrir", "✍️ No plan? Write an estimate or a proposal":"✍️ ¿Sin plano? Escribe un presupuesto o una propuesta", "Start something new":"Empezar algo nuevo", "I have a plan":"Tengo un plano", "Open the PDF and measure on it":"Abre el PDF y mide encima", "Measure on the map":"Medir en el mapa", "Type the address and measure from above":"Escribe la dirección y mide desde arriba", "No plan":"Sin plano", "Write an estimate or a proposal right away":"Escribe un presupuesto o una propuesta de una vez", "Saved projects":"Proyectos guardados", "Nothing saved yet.":"Todavía no hay nada guardado.", "Open now":"Abierto ahora", "Keep working →":"Seguir trabajando →", "Saving your project first…":"Guardando primero tu proyecto…", "📐 Plan":"📐 Plano", "🗺️ Map":"🗺️ Mapa", "Work, a material, a delivery… anything. The price is optional.":"Un trabajo, un material, una entrega… lo que sea. El precio es opcional.", "How many":"Cuántos", "Price of each one":"Precio de cada uno", "each":"cada uno", "What do you want to add?":"¿Qué quieres añadir?", "My own work":"Mi propio trabajo", "Write it your way, with your price":"Escríbelo a tu manera, con tu precio", "A material or anything else":"Un material o cualquier cosa", "Bags, plants, a machine, a delivery… how many and the price":"Bolsas, plantas, una máquina, una entrega… cuántos y el precio", "Or start from a common work":"O empieza con un trabajo común", "Only if you want the customer to see it.":"Solo si quieres que el cliente lo vea.", "Measured in":"Se mide en", "the whole job":"todo el trabajo", "cubic yards":"yardas cúbicas", "tons":"toneladas", "days":"días", "What does this cost you?":"¿Cuánto te cuesta esto?", "Until you type it (open the work), all of its price counts as profit.":"Hasta que lo escribas (abre el trabajo), todo su precio cuenta como ganancia.", "Couldn't reach the AI — check your internet connection.":"No se pudo conectar con la IA: revisa tu internet.", "The AI has been used a lot in the last hour — wait a few minutes and try again.":"La IA se ha usado mucho en la última hora: espera unos minutos e inténtalo otra vez.", "The AI's answer couldn't be read — try again.":"No se pudo leer la respuesta de la IA: inténtalo otra vez.", "The AI isn't switched on yet — everything else works: measure by hand, and the estimate and proposal are built from your takeoff.":"La IA todavía no está encendida. Lo demás funciona: mide a mano, y el presupuesto y la propuesta salen de tus mediciones.",
+  "Typed by you":"Escrito por ti", "Plans":"Planos", "Imagery source — Esri is the flattest straight-down view":"Fuente de imágenes: Esri es la vista más recta desde arriba", "Google Hybrid":"Google Híbrido", "Google Satellite":"Google Satélite", "Esri Top-Down":"Esri desde arriba", "Set the scale":"Poner la escala", "Curve handles on or off":"Puntos de curva sí o no", "Tools and shortcuts":"Herramientas y atajos",
   "💲 Estimate":"💲 Presupuesto", "← Back to the plan":"← Volver al plano", "1 · Price":"1 · Precio", "2 · Proposal":"2 · Propuesta", "← Back to the price":"← Volver al precio", "Measurement":"Medición",
   "Price to the customer":"Precio al cliente", "It costs you":"Te cuesta", "· you keep":"· te queda", "you lose":"pierdes", "·":"·", "Profit I want":"Ganancia que quiero", "Proposal →":"Propuesta →", "↶ Put it back":"↶ Volver a ponerlo",
   "— it counts as $0 until you type one.":"— cuenta como $0 hasta que escribas uno.", "Measured but not in the price:":"Medido, pero no está en el precio:", "＋ Put it in":"＋ Agregarlo", "＋ Put them in":"＋ Agregarlos",
@@ -1710,6 +2080,7 @@ const SCREEN_ES = {
   "Scope written from your estimate lines — read it through and edit anything":"Alcance escrito desde tu presupuesto — léelo y cambia lo que quieras", "Build the estimate first — the scope is written from it.":"Primero haz el presupuesto — el alcance sale de ahí.", "Replace the scope you've written with one made from the price?":"¿Reemplazar el alcance que escribiste por uno hecho desde el precio?"
 };
 const SCREEN_ES_RX = [
+  [/^You measured this on the plan:$/, "Mediste esto en el plano:"],
   [/^“(.+)” needs a price$/, "Falta el precio de “$1”"], [/^(\d+) works need a price$/, "Falta el precio de $1 trabajos"], [/^“(.+)” is out of the price\.$/, "“$1” ya no está en el precio."], [/^…and (\d+) more$/, "…y $1 más"],
   [/^(\(\d+%\))? ?· about ([\d.,]+) days for a crew of (.+)$/, (m, a, b, c) => (a ? a+" " : "")+"· unos "+b+" días para una cuadrilla de "+c], [/^%?\)? ?\((\d+)%\)$/, "($1%)"],
   [/^(\d+) measurements? (?:is|are) on a page without a scale, so (?:it isn't|they aren't) in the price\. Go back to the plan and set the scale\.$/, "Mediciones en una página sin escala: $1. No están en el precio. Vuelve al plano y pon la escala."],
@@ -1727,11 +2098,14 @@ function wire(){
   const ai = $("tbAI"), est = $("tbEst");
   if(ai) ai.onclick = openAi;
   showAiButtons();
-  if(est) est.onclick = () => openPanel();
+  if(est) est.onclick = () => openPanel("est");
+  for(const x of ["tbProp", "hintProp"]) if($(x)) $(x).onclick = () => openPanel("prop");
+  if($("pmProp")) $("pmProp").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openPanel("prop"); });
+  wireShell();
   if($("pmAI")) $("pmAI").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openAi(); });
-  if($("pmEst")) $("pmEst").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openPanel(); });
-  if(IS_TT && typeof ES!=="undefined"){ for(const k in SCREEN_ES) if(ES[k]==null) ES[k] = SCREEN_ES[k]; ES_RX.push(...SCREEN_ES_RX); if(es()) for(const x of ["tbEst", "pmEst"]) if($(x)) trTree($(x)); }
-  window.ptEstimator = {openAi, openPanel, totals, pricePer, storeSells, readPriceLines, countMismatches, showAiResult, addAiItems, get est(){ return EST; }};
+  if($("pmEst")) $("pmEst").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openPanel("est"); });
+  if(typeof ES!=="undefined"){ for(const k in SCREEN_ES) if(ES[k]==null) ES[k] = SCREEN_ES[k]; ES_RX.push(...SCREEN_ES_RX); if(es()) trTree(document.body); }
+  window.ptEstimator = {openAi, openPanel, totals, pricePer, storeSells, readPriceLines, countMismatches, showAiResult, addAiItems, hasWork, propName, areas, doAsk, splitAsk, projChips, startNew, readAsk, get est(){ return EST; }};
 }
 if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", wire); else wire();
 })();

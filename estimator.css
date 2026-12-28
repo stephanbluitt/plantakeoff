@@ -182,3 +182,68 @@ details.eCard summary{cursor:pointer;}
 }
 .aiBad{color:#c0392b; font-weight:700; margin-top:3px;}
 .pCount{display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:8px;} .pCount span{flex:1 1 240px;} .pCount small{color:var(--dim);} .pCount .btn{margin-left:0;}
+/* the Proposal screen: big words, big buttons, one step after another */
+.wWrap{display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:18px; align-items:start; font-size:16px; line-height:1.45;}
+.wSide{position:sticky; top:0;} .wWrap iframe{width:100%; height:62vh; min-height:420px; border:1px solid var(--line); border-radius:10px; background:#fff; margin-top:12px;}
+.wCard{display:block; background:var(--solid); border:1px solid var(--hair); border-radius:16px; padding:18px 20px; margin-bottom:16px;}
+.wCard h2{display:flex; align-items:center; gap:10px; font-size:20px; font-weight:800; margin:0 0 8px;}
+.wCard h2 i{flex:none; width:30px; height:30px; border-radius:50%; background:var(--amber); color:var(--onacc); font-style:normal; font-size:16px; display:grid; place-items:center;}
+.wCard p{margin:0 0 10px; color:var(--dim);} .wCard summary{cursor:pointer; font-size:17px;} .wCard summary .eSrc{font-size:13px;}
+.wTell{border:2px solid var(--amber);}
+#estPanel .wWrap input:not([type=color]):not([type=file]), #estPanel .wWrap textarea{font-size:16px; padding:10px 12px; border-radius:10px;}
+.wWrap .eF, .wWrap .eGrid label{font-size:14px;} .wWrap .eF input[type=color]{height:44px;}
+#estPanel .wWrap .btn{min-height:44px; font-size:15px; padding:8px 14px;} #estPanel .wWrap .wBig{font-size:17px; font-weight:800; padding:12px 22px;}
+.wTell .wBig{margin-top:10px;} .wNew{width:100%; border-style:dashed !important; border-width:2px !important;}
+.wNote{margin:14px 0 0; font-size:15px;} .wWrap .pNote{font-size:15px;} .wEmpty{padding:8px 0;}
+.wArea{border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px;} .wArea.open{border:2px solid var(--amber);}
+.wTop{display:flex; align-items:center; gap:12px;} .wIco{font-size:26px; flex:none;}
+.wName{flex:1; min-width:0; text-align:left; background:none; border:0; padding:0; color:inherit; font:inherit; cursor:pointer;} .wName b{display:block; font-size:18px; overflow-wrap:anywhere;} .wName small, .wPrice small{display:block; font-size:13px; color:var(--dim); font-weight:600;}
+label.wName{cursor:default;} label.wName input{width:100%; font-weight:800;}
+.wPrice{flex:none;} .wPrice span{display:flex; align-items:center; gap:4px; font-weight:700;} #estPanel .wPrice input{width:124px; text-align:right; font-weight:800;}
+.wSum{margin:8px 0 0 !important; font-size:15px;}
+.wBtns{display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;}
+.wF{display:block; margin-top:14px; font-weight:700; font-size:15px;} .wF small{font-weight:500; color:var(--dim); font-size:13px;} .wF textarea{margin-top:5px;} .wRow{display:flex; align-items:center; gap:8px; margin-top:5px;} #estPanel .wQty{width:130px; font-weight:800;}
+.wItem{display:flex; align-items:center; gap:8px; margin-top:8px;} .wItem > span{color:var(--amber); font-weight:800;} .wItem input{flex:1; min-width:0;} #estPanel .wItem .btn{flex:none;}
+.wAdd{display:flex; gap:8px; margin-top:12px; align-items:center; flex-wrap:wrap;} .wAdd > input{flex:1 1 200px; min-width:0;} .wMoney{display:flex; align-items:center; gap:4px; font-weight:700;} #estPanel .wMoney input{width:104px;}
+.wPick{display:grid; gap:8px;} .wPickM{width:680px;} .wPickM h3{font-size:19px;} .wPickM h4{margin:12px 0 2px; font-size:14px; color:var(--dim);} .wPickM .tplBtn{width:100%; min-height:86px; font-size:14px;}
+.wMine{position:relative;} .wMine .x{position:absolute; top:4px; right:4px; width:30px; height:30px; border:0; background:none; color:var(--faint); cursor:pointer; font-size:15px;}
+@media (max-width:1000px){ .wWrap{grid-template-columns:minmax(0, 1fr);} .wSide{position:static;} }
+@media (max-width:560px){
+  .wWrap{font-size:16px;} .wCard{padding:14px;} .wCard h2{font-size:18px; flex-wrap:wrap;} .wTop{flex-wrap:wrap;} .wName{flex:1 1 60%;} .wPrice{margin-left:38px;} .wPrice span{justify-content:flex-start;}
+  .wBtns .btn{flex:1 1 auto;} #estPanel .wBtns .wBig{flex-basis:100%;} .wItem .btn{padding:8px 10px !important;} .wTell .wBig{width:100%;} .wWrap .pSeg button{font-size:14px;}
+}
+.wOwn{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:10px 0;} .wOwn .tplBtn{border:2px solid var(--amber); padding:14px 10px;} .wOwn b{font-size:16px;} .wOwn small{color:var(--dim); font-size:13px;}
+#estPanel .wItem .wMoney input, #estPanel .wAdd .wMoney input{width:96px; padding:10px 8px;} #estPanel .wMoney input:first-child{width:58px;} .wItem .wMoney{flex:none; font-size:14px;} #estPanel .wRow select{font-size:16px; padding:10px 12px;}
+/* the main tabs, under the top bar: Projects · Plan · Map · Estimate · Proposal */
+html body{grid-template-rows:auto auto minmax(0, 1fr); grid-template-areas:"top top" "nav nav" "canvas side";}
+#mainNav{grid-area:nav; display:flex; gap:4px; padding:5px 12px; background:var(--panel); border-bottom:1px solid var(--line); z-index:1700; position:relative;}
+#mainNav button{flex:0 1 150px; display:flex; align-items:center; justify-content:center; gap:8px; min-height:42px; padding:6px 10px; border:0; border-radius:10px; background:none; color:var(--dim); font-size:15px; font-weight:700; cursor:pointer;}
+#mainNav button i{font-style:normal; font-size:18px;} #mainNav button:hover{background:var(--panel2); color:var(--ink);} #mainNav button:focus-visible{outline:2px solid var(--amber); outline-offset:1px;}
+#mainNav button.on{background:var(--amber); color:var(--onacc);}
+body[data-screen] #modePdf.on, body[data-screen] #modeMap.on, body:has(#cloudBack.open) #mainNav button.on:not(#tbOpen){background:none; color:var(--dim);}
+body:has(#cloudBack.open) #mainNav #tbOpen{background:var(--amber); color:var(--onacc);}
+#topbar #topRight{margin-left:auto;} body[data-screen] #undoBtn, body[data-screen] #redoBtn, body[data-screen] #tbAI, body[data-screen] #shareBtn, body[data-screen] #listToggle{display:none !important;}
+#estPanel{position:relative; inset:auto; grid-column:1 / -1; grid-row:3; z-index:1600; min-height:0; min-width:0;}
+/* the Projects screen */
+#cloudBack.modalBack{position:relative; inset:auto; grid-column:1 / -1; grid-row:3; z-index:1650; background:var(--bg); min-height:0; min-width:0; padding:0; overflow:auto;} #cloudBack.open{display:block;}
+#cloudBack.modalBack > .modal{width:100% !important; max-width:none !important; min-height:100%; max-height:none; border:0; border-radius:0; box-shadow:none; background:var(--bg); padding:22px max(16px, calc((100% - 980px)/2)) 40px; font-size:15px;}
+#cloudBack h2{font-size:26px; font-weight:800; margin:0 0 14px;} #cloudBack h3{font-size:17px; margin:22px 0 10px;} #cloudBack .btn{min-height:42px; font-size:15px;} #cloudBack input{font-size:16px; padding:10px 12px;}
+.hGrid{display:grid; grid-template-columns:repeat(3, 1fr); gap:12px;} .hGrid button{display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center; padding:20px 12px; border:2px solid var(--line); border-radius:16px; background:var(--solid); color:var(--ink); cursor:pointer;}
+.hGrid button:hover, .hGrid button:focus-visible{border-color:var(--amber); outline:none;} .hGrid i{font-style:normal; font-size:34px;} .hGrid b{font-size:18px;} .hGrid small{color:var(--dim); font-size:14px;}
+.hOpen{display:flex; align-items:center; gap:14px; justify-content:space-between; flex-wrap:wrap; margin:18px 0 10px; padding:16px; border:2px solid var(--amber); border-radius:16px; background:var(--solid);} .hOpen small{display:block; color:var(--dim); font-weight:700;} .hOpen b{font-size:20px; overflow-wrap:anywhere;}
+.hChips{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;} .hChip{font-style:normal; font-size:13px; font-weight:600; padding:2px 9px; border-radius:99px; background:var(--panel2); color:var(--dim);} .hChip.money{color:var(--ink); font-weight:800;}
+#cloudBack.noNow #hSave{display:none;} #cloudBack #cloudList{max-height:none !important; overflow:visible !important;} #cloudBack .vrow{padding:12px; border:1px solid var(--hair); border-radius:12px; background:var(--solid); margin-bottom:8px;} #cloudBack .vn{font-size:17px; font-weight:700;} #cloudBack .vd{font-size:13px;}
+@media (max-width:840px){
+  html body{grid-template-areas:"top" "nav" "canvas";} #mainNav{padding:4px 4px; gap:2px;} #mainNav button{flex:1 1 0; min-width:0; flex-direction:column; gap:0; padding:4px 2px; font-size:11.5px; min-height:48px;}
+}
+@media (max-width:560px){
+  .hGrid{grid-template-columns:1fr; gap:8px;} .hGrid button{display:grid; grid-template-columns:44px 1fr; text-align:left; justify-items:start; align-items:center; gap:0 10px; padding:12px;} .hGrid i{grid-row:1 / 3;} .hOpen .btn{width:100%;}
+  .wOwn{grid-template-columns:1fr;} .wItem{flex-wrap:wrap;} .wItem input[data-w="say"]{flex:1 1 70%;} .wItem .wMoney{margin-left:22px;}
+}
+.wCard.none .wPick, .wCard.none .wBtns, .wCard.none iframe, .wCard.none .pSendT{display:none;}
+#appMenuBtn strong{display:contents;}
+/* what floats under the top bar now floats under the tabs */
+body #findBar{top:calc(115px + var(--sat));} body #restoreBar{top:calc(115px + var(--sat));} body #updBar{top:calc(111px + var(--sat));} body #helpDock{top:calc(115px + var(--sat));}
+@media (min-width:841px){ body #toolsPill{top:calc(50% + 27px);} }
+#estPanel .wItem .wMoney input:last-of-type, #estPanel .wAdd .wMoney input:last-of-type{min-width:108px;} #cloudBack #cloudNew{display:none;}   /* "Start something new" is right there */
+.wReal{display:flex; justify-content:space-between; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid var(--line);} .wReal small{display:block; color:var(--dim);} .wRealIn{flex:none; font-weight:700;} #estPanel .wRealIn input{width:120px; text-align:right; font-weight:700; font-size:16px; padding:9px 10px;} #eRealSum{margin-top:12px;}

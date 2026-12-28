@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-+QTQTy7ZHHb3vPWDkKIuTA726pisXCfjIBajKn5lf/U=' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://*.workers.dev https://terratakeoff.com https://api.github.com https://*.githubusercontent.com https://*.arcgis.com https://server.arcgisonline.com https://photon.komoot.io https://nominatim.openstreetmap.org https://s3-us-west-2.amazonaws.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://*.googleapis.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com blob: data:; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-src https://*.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9wMXEkJ5eZO4EUIdG6SRvDaQlGlPgPzomJ8RqqriwGQ=' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://*.workers.dev https://terratakeoff.com https://api.github.com https://*.githubusercontent.com https://*.arcgis.com https://server.arcgisonline.com https://photon.komoot.io https://nominatim.openstreetmap.org https://s3-us-west-2.amazonaws.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://*.googleapis.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com blob: data:; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-src https://*.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,7 +18,7 @@
 <link rel="dns-prefetch" href="https://photon.komoot.io">
 <link rel="dns-prefetch" href="https://nominatim.openstreetmap.org">
 <link rel="stylesheet" href="quotes.css?v=3.11.0">
-<link rel="stylesheet" href="estimator.css?v=3.15.4">
+<link rel="stylesheet" href="estimator.css?v=3.16.0">
 <script src="plans.js?v=3.11.0"></script>
 <script src="pt-quotes-host.js?v=3.11.0"></script>
 <script type="module" src="quotes.js?v=3.11.0"></script>
@@ -690,24 +690,18 @@
 <div id="topbar">
   <button id="appMenuBtn" data-pop="project" title="Project menu" aria-label="Project menu">
     <svg class="ham" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
-    PLAN<span>TAKEOFF</span> <em>3.15.4</em> <span class="chev">▾</span>
+    <strong data-nt>PLAN<span>TAKEOFF</span> <em>3.16.0</em></strong> <span class="chev">▾</span>
   </button>
   <input type="text" id="projTitle" placeholder="Untitled project" title="Project name — used when saving and in reports">
   <button id="saveState" class="saveState" hidden></button>
   <input type="file" id="fileInput" accept="application/pdf" multiple hidden>
   <input type="file" id="projInput" accept="application/json" hidden>
-  <div id="modeSeg">
-    <button id="modePdf" class="on">Plan</button>
-    <button id="modeMap">Map</button>
-  </div>
   <div id="topRight">
     <button class="ibtn" id="undoBtn" title="Undo (Cmd/Ctrl+Z)" disabled>↶</button>
     <button class="ibtn" id="redoBtn" title="Redo (Shift+Cmd/Ctrl+Z)" disabled>↷</button>
     <button class="tbtn ai" id="tbAI" title="AI reads the sheet on screen and starts the takeoff">✨ AI</button>
-    <button class="tbtn" id="tbEst" title="The price and the proposal for this project">💲 Estimate</button>
     <button class="tbtn" id="tbQuotes" title="Compare supplier quotes (uses your TerraTakeoff account)">📑 Quotes</button>
     <button class="tbtn" id="tbNew" title="Start a new project (⌘N)">＋ New</button>
-    <button class="tbtn" id="tbOpen" title="Open one of your saved projects">📂 Open</button>
     <button class="tbtn primary" id="saveBtn" title="Save (⌘S)">Save</button>
     <button class="tbtn" id="shareBtn" data-pop="share" title="Export, print or copy your takeoff">Export <span class="chev">▾</span></button>
     <button class="ibtn" id="settingsBtn" data-pop="settings" title="Settings">⚙️</button>
@@ -717,17 +711,26 @@
   </div>
 </div>
 
+<nav id="mainNav" aria-label="Main screens">
+  <button id="tbOpen" title="All your projects, and starting a new one"><i data-nt>📁</i><span>Projects</span></button>
+  <button id="modePdf" class="on" title="Measure on a PDF plan"><i data-nt>📐</i><span>Plans</span></button>
+  <button id="modeMap" title="Measure on the map from above"><i data-nt>🗺️</i><span>Map</span></button>
+  <button id="tbEst" title="What it costs you and what you charge"><i data-nt>💰</i><span>Estimates</span></button>
+  <button id="tbProp" title="What your customer gets — with or without a plan"><i data-nt>📄</i><span>Proposal</span></button>
+</nav>
+
 <!-- popover menus -->
 <div class="pop" id="pop-project">
   <button class="mi" id="newBtn">➕ New project <span class="k">⌘N</span></button>
   <div class="sep"></div>
   <button class="mi" id="openBtn">📄 Add PDF plans…</button>
   <button class="mi" id="pmScale">📐 Set the scale…</button>
-  <button class="mi" id="cloudMenuOpen">☁️ Cloud projects…</button>
+  <button class="mi" id="cloudMenuOpen">📁 Projects…</button>
   <button class="mi" id="saveProj">💾 Save <span class="k">⌘S</span></button>
   <button class="mi" id="verBtn">🕘 Project versions…</button>
   <button class="mi" id="pmAI">✨ AI takeoff (read this sheet)</button>
-  <button class="mi" id="pmEst">💲 Estimate & proposal</button>
+  <button class="mi" id="pmEst">💲 Estimate</button>
+  <button class="mi" id="pmProp">📄 Proposal</button>
   <button class="mi" id="pmExport">⬇️ Export PDF with markups</button>
   <button class="mi" id="pmHelp">❓ How to use the tools</button>
   <div class="sep"></div>
@@ -807,6 +810,7 @@
   <div id="dropHint">
     <div class="big" id="hintBig">Drop PDF plans here (several at once is fine), or add them from the menu</div>
     <div>Or switch to <b>Map</b> to measure any property from satellite</div>
+    <div><button class="tbtn primary" id="hintProp">✍️ No plan? Write an estimate or a proposal</button></div>
     <div>Finish shapes with <kbd>double-click</kbd> / <kbd>Enter</kbd> · <kbd>⌘Z</kbd> undo · <kbd>⌘S</kbd> save</div>
     <div>Right-click anywhere for options · drag a corner to adjust it, in any tool</div>
   </div>
@@ -1119,10 +1123,13 @@
 <!-- cloud projects modal -->
 <div class="modalBack" id="cloudBack">
   <div class="modal" style="width:440px;max-width:94vw">
-    <h3>☁️ Cloud projects</h3>
-    <p>Your shared jobs, newest first — every save includes the plan PDFs automatically.</p>
-    <div class="frow"><label for="cloudName">Name</label><input type="text" id="cloudName" placeholder="Project name">
+    <h2>📁 Projects</h2>
+    <h3 style="margin-top:0">Start something new</h3>
+    <div class="hGrid"><button data-start="plan"><i data-nt>📐</i><b>I have a plan</b><small>Open the PDF and measure on it</small></button><button data-start="map"><i data-nt>🗺️</i><b>Measure on the map</b><small>Type the address and measure from above</small></button><button data-start="prop"><i data-nt>✍️</i><b>No plan</b><small>Write an estimate or a proposal right away</small></button></div>
+    <div id="hNow"></div>
+    <div class="frow" id="hSave"><label for="cloudName">Name</label><input type="text" id="cloudName" placeholder="Project name">
       <button class="btn primary" id="cloudSaveBtn" style="flex:none">Save to cloud</button></div>
+    <h3>Saved projects</h3>
     <div style="display:flex;gap:8px;align-items:center;margin:0 0 8px">
       <input type="search" id="cloudSearch" placeholder="🔍 Search projects…" autocomplete="off" style="flex:1;min-width:0">
       <span id="cloudCount" style="font-family:var(--mono);font-size:10.5px;color:var(--faint);white-space:nowrap"></span>
@@ -1197,6 +1204,9 @@
   <button class="mi" id="setSnap" title="The next point jumps onto a corner of your other measurements, so shapes meet exactly. Hold ⌘ (Ctrl on Windows) to place it freely.">📍 Snap to my measurements' corners</button>
   <button class="mi" id="setCurves" title="Shows a ◆ in the middle of each edge — drag it to curve the edge. Off: use ⌒ Curve (U) while drawing.">⌒ Curve handles ◆ on edges</button>
   <button class="mi" id="setHints" title="A short tip for the tool you have and a getting-started list">💡 Tips for the tool in use</button>
+  <div class="ph">LANGUAGE</div>
+  <button class="mi sel" id="setLangEn" data-nt>🌐 English</button>
+  <button class="mi" id="setLangEs" data-nt>🌐 Español</button>
   <div class="ph">SEARCH</div>
   <button class="mi" id="setGkey">🔎 Google address search…</button>
   <div class="ph">STORAGE</div>
@@ -1211,6 +1221,7 @@
   <button class="btn" id="restoreNo">Dismiss</button>
 </div>
 
+<script src="lang.js?v=3.16.0"></script>
 <script>
 // 1.27: pdf.js and the map library load without holding up the first screen; code that needs one waits for it here
 const whenLib = name => new Promise(res => { if(window[name]) return res(window[name]); const iv = setInterval(() => { if(window[name]){ clearInterval(iv); res(window[name]); } }, 25); });
@@ -2109,7 +2120,7 @@ function renderSuggestions(items){
   const src = items[0].src;
   const credit = src==="google" ? "Google Maps" : src==="esri" ? "Search by Esri" : src==="osm" ? "© OpenStreetMap" : "";
   suggList.innerHTML = items.map((it,i)=>
-    '<div class="sugg" data-i="'+i+'"><span>'+it.l1.replace(/</g,"&lt;")+'</span>'+
+    '<div class="sugg" data-i="'+i+'"><span data-nt>'+it.l1.replace(/</g,"&lt;")+'</span>'+
     (it.l2?'<span class="s2">'+it.l2.replace(/</g,"&lt;")+'</span>':'')+'</div>').join("")+
     (credit ? '<div class="suggCredit">'+credit+'</div>' : '');
   suggList.classList.add("open");
@@ -2357,7 +2368,7 @@ function renderDocList(){
     const pg = d.pages ? d.pages+" pg · " : (docReady(d.id) ? "" : "not loaded · ");
     return '<div class="drow'+(d.id===curDocId?" cur":"")+'" data-id="'+d.id+'">'+
       '<button class="dmain" data-act="open" title="'+esc2(d.name)+'">'+
-      '<span class="dn">'+(i+1)+'. '+esc2(shortName(d.name, 60))+'</span>'+
+      '<span class="dn" data-nt>'+(i+1)+'. '+esc2(shortName(d.name, 60))+'</span>'+
       '<span class="dm">'+pg+n+' item'+(n===1?"":"s")+'</span></button>'+
       '<button class="dbtn" data-act="dl" title="'+(pdfMarksOn() ? "Export this plan as PDF with your markups" : "Export this plan as PDF — no markups")+'">⬇</button>'+
       '<button class="dbtn" data-act="ren" title="Rename">✎</button>'+
@@ -3754,7 +3765,7 @@ document.getElementById("printBtn").onclick = async () => {
   toast("Building report…");
   const title = defaultProjectName();
   let body = '<h1>'+esc(title)+'</h1>'+
-    '<div class="meta">Plan Takeoff report · '+new Date().toLocaleDateString()+
+    '<div class="meta">Plan Takeoff report · '+new Date().toLocaleDateString(dateLoc())+
     (docs.length? ' · '+esc(docs.map(d=>shortName(d.name, 60)).join(", ")):'')+'</div>';
   // tables per category — plan and map measurements apart when the project has both
   const srcLists = ["pdf", "map"].map(src => measurements.filter(m => (m.src==="map" ? "map" : "pdf")===src)).filter(a => a.length);
@@ -4223,7 +4234,7 @@ function addSummaryPages(L, pdf, font, bold, items, subtitle){
   };
   need(60);
   text(fit(defaultProjectName(), 17, bold, W-2*M), M, 17, bold); y -= 17;
-  text(fit("Takeoff summary · "+new Date().toLocaleDateString()+(subtitle ? " · "+subtitle : ""), 9, font, W-2*M), M, 9, font, dim);
+  text(fit("Takeoff summary · "+new Date().toLocaleDateString(dateLoc())+(subtitle ? " · "+subtitle : ""), 9, font, W-2*M), M, 9, font, dim);
   y -= 24;
   const buckets = [...orderedCats().map(c=>({cat:c, items:[]})), {cat:null, items:[]}];
   for(const m of items){
@@ -4448,10 +4459,9 @@ document.getElementById("exportBtn").onclick = () => {
   a.click(); URL.revokeObjectURL(a.href);
 };
 // words in copied text and reports (the Spanish edition translates them)
-function word(s){ return s; }
-// English-only edition: shared code asks for t() and lang
-function t(s){ return s; }
-const lang = "en";
+function word(s){ return t(s); }
+// t() and lang live in lang.js
+const dateLoc = () => lang==="es" ? "es-US" : undefined;
 // copied quantities for one set of measurements, by category
 function copyBlock(pool){
   let txt = "";
@@ -4516,7 +4526,8 @@ document.getElementById("copyBtn").onclick = async () => {
   catch{ toast("Copy blocked by browser — use Export CSV"); }
 };
 function defaultProjectName(){
-  return projectName || lastAddress || (docs[0] ? docs[0].name.replace(/\.pdf$/i,"") : "") || "Takeoff "+new Date().toLocaleDateString();
+  if(!projectName && !docs.length && !measurements.length && hasProp()) return ptEstimator.propName();   // the customer and the proposal's number, so two never share a name
+  return projectName || lastAddress || (docs[0] ? docs[0].name.replace(/\.pdf$/i,"") : "") || "Takeoff "+new Date().toLocaleDateString(dateLoc());
 }
 function slug(s){ return s.replace(/[^\w\- ]+/g,"").trim().replace(/\s+/g,"-").slice(0,60) || "takeoff"; }
 function serializeProject(){
@@ -5007,6 +5018,8 @@ projTitle.addEventListener("input", () => {
   if(typeof scheduleAutosave==="function") scheduleAutosave();
 });
 let pendingNew = false;
+// an estimate or a proposal made without a plan or a measurement is a project too
+function hasProp(){ try{ return !!(window.ptEstimator && ptEstimator.hasWork()); }catch{ return false; } }
 function resetProject(){
   pushHistory(); // one undo step brings the measurements, scales and plans back
   measurements=[]; categories=[]; activeCatId=""; nextCatId=1; nextId=1;
@@ -5039,7 +5052,7 @@ function startFresh(){
   updateSaveState();
 }
 function askNewProject(){
-  if(measurements.length || categories.length || docs.length) openModal2("newBack");
+  if(measurements.length || categories.length || docs.length || hasProp()) openModal2("newBack");
   else resetProject();
 }
 window.__newProject = askNewProject;
@@ -5075,7 +5088,7 @@ function scheduleAutosave(){
   clearTimeout(autosaveTimer);
   autosaveTimer = setTimeout(()=>{
     const hasScale = Object.keys(docScale).length>0 || Object.keys(ftPerUnit).length>0;
-    if(!measurements.length && !categories.length && !hasScale && !versions.length && !docs.length) storeDel(AS_KEY);
+    if(!measurements.length && !categories.length && !hasScale && !versions.length && !docs.length && !hasProp()) storeDel(AS_KEY);
     else storeSet(AS_KEY, JSON.stringify(Object.assign(serializeProject(), {_dirty:!!window.__isDirty})));
   }, 800);
   scheduleCloudSave();
@@ -5094,9 +5107,9 @@ const IS_DESKTOP_APP = /Electron/i.test(navigator.userAgent);
 window.addEventListener("beforeunload", e => {
   // flush the latest state no matter what
   clearTimeout(autosaveTimer);
-  if(measurements.length || categories.length || docs.length)
+  if(measurements.length || categories.length || docs.length || hasProp())
     storeSet(AS_KEY, JSON.stringify(Object.assign(serializeProject(), {_dirty:!!window.__isDirty})));
-  if(!IS_DESKTOP_APP && !window.__ttUpdating && window.__isDirty && (measurements.length || docs.length)){
+  if(!IS_DESKTOP_APP && !window.__ttUpdating && window.__isDirty && (measurements.length || docs.length || hasProp())){
     e.preventDefault();
     e.returnValue = "";
   }
@@ -5112,7 +5125,8 @@ var restoredMsg = "";
     const count = (d.measurements||[]).length;
     const hasScale = d.defaultFtPerUnit!=null || Object.keys(d.ftPerUnit||{}).length>0;
     const nDocs = (d.docs||[]).length || (d.pdfName ? 1 : 0);
-    if(!count && !(d.categories||[]).length && !hasScale && !nDocs) return;
+    const E = d.estimate, prop = !!(E && ((E.lines||[]).length || (E.job && (E.job.address || (E.job.client && (E.job.client.name || E.job.client.phone || E.job.client.email)))) || (E.proposal && E.proposal.ask)));
+    if(!count && !(d.categories||[]).length && !hasScale && !nDocs && !prop) return;
     applyProject(d);
     window.__isDirty = !!d._dirty;   // changes that never reached the cloud get saved at start
     restoredMsg = "Last session restored"+(nDocs ? " — reopen the job from ☁️ Cloud projects to see the plan"+(nDocs>1?"s":"") : "");
@@ -5125,7 +5139,7 @@ var restoredMsg = "";
 // var, not let: the session restore above already touches these while the page is still loading
 var cloudSaveTimer = null, cloudSaving = false, cloudSavedAt = 0, cloudSaveErr = "";
 function cloudOn(){ return typeof window.__cloudQuickSave==="function" && window.__cloudQuickSave.enabled(); }
-function cloudSaveDue(){ return window.__isDirty && (measurements.length || docs.length) && cloudOn(); }
+function cloudSaveDue(){ return window.__isDirty && (measurements.length || docs.length || hasProp()) && cloudOn(); }
 var cloudSaveDueAt = 0;
 function scheduleCloudSave(ms){
   // after every measurement the cloud copy follows within a few seconds; other changes (names, colours) within 30 s.
@@ -5143,7 +5157,7 @@ function runCloudAutosave(){
   if(!cloudSaveDue()) return;
   // not while a corner is being dragged or a dialog is open — try again shortly (a shape still being drawn
   // isn't part of the project yet, so saving the rest meanwhile is fine)
-  if(editDrag || cornerArm || cloudSaving || document.querySelector(".modalBack.open")){ scheduleCloudSave(3000); return; }
+  if(editDrag || cornerArm || cloudSaving || document.querySelector(".modalBack.open:not(#cloudBack)")){ scheduleCloudSave(3000); return; }
   window.__cloudQuickSave(true);
 }
 document.addEventListener("visibilitychange", () => {
@@ -5160,7 +5174,7 @@ function setCloudSaving(on, ok){
 function updateSaveState(){
   const el = document.getElementById("saveState");
   if(!el) return;
-  const has = measurements.length || docs.length || categories.length;
+  const has = measurements.length || docs.length || categories.length || hasProp();
   let txt = "", cls = "", tip = "";
   if(!cloudOn() || (!has && !cloudSaving)){ el.hidden = true; return; }
   if(cloudSaving){ txt = "Saving…"; cls = "busy"; }
@@ -5369,7 +5383,7 @@ document.getElementById("verBtn").onclick = () => {
 };
 document.getElementById("verClose").onclick = () => closeModal("verBack");
 document.getElementById("verSave").onclick = () => {
-  if(!measurements.length && !docs.length && !categories.length){ toast("Nothing to save yet"); return; }
+  if(!measurements.length && !docs.length && !categories.length && !hasProp()){ toast("Nothing to save yet"); return; }
   const name = document.getElementById("verName").value.trim() || ("Version "+(versions.filter(v => v.kind!=="auto").length+1));
   addVersion(name, "mine", document.getElementById("verNote").value.trim());
   document.getElementById("verName").value = "";
@@ -5932,7 +5946,7 @@ function drawCloudList(){
   });
   cnt.textContent = words.length ? shown.length+" of "+cloudItems.length
     : cloudItems.length ? cloudItems.length+" job"+(cloudItems.length>1?"s":"") : "";
-  if(!cloudItems.length){ el.innerHTML = '<div class="cloudMsg">No cloud projects yet — save one above.</div>'; return; }
+  if(!cloudItems.length){ el.innerHTML = '<div class="cloudMsg">Nothing saved yet.</div>'; return; }
   if(!shown.length){ el.innerHTML = '<div class="cloudMsg">No projects match “'+esc2(raw)+'”.</div>'; return; }
   el.innerHTML = shown.map(x => {
     if(cloudRen===x.name){
@@ -5942,16 +5956,19 @@ function drawCloudList(){
         '<button class="btn" data-act="rencancel">✕</button></div>';
     }
     return '<div class="vrow" data-n="'+esc2(x.name)+'" data-sha="'+esc2(x.sha)+'"><div class="vmeta">'+
-    '<div class="vn">'+esc2(x.name.replace(/\.json$/,""))+'</div>'+
-    '<div class="vd">'+(x.updated ? new Date(x.updated).toLocaleString() : "")+
-    (x.size ? " · "+fmtSize(x.size) : "")+'</div></div>'+
-    '<button class="btn" data-act="open">☁️ Open</button>'+
+    '<div class="vn" data-nt>'+esc2(x.name.replace(/\.json$/,""))+'</div>'+
+    '<div class="vd" data-nt>'+(x.updated ? new Date(x.updated).toLocaleString(dateLoc()) : "")+
+    (x.size ? " · "+fmtSize(x.size) : "")+'</div>'+(window.ptEstimator ? ptEstimator.projChips(x.name) : "")+'</div>'+
+    '<button class="btn" data-act="open">📂 Open</button>'+
     '<button class="btn" data-act="ren" title="Rename">✏️</button>'+
     '<button class="btn danger" data-act="del">'+(cloudArm===x.name ? "Sure?" : "✕")+'</button></div>';
   }).join("");
 }
 function openCloud(){
-  if(!cloudReady()){ gateNext = true; updateGate(ENC_TOKEN ? true : "setup"); return; }
+  if(!cloudReady()){   // no cloud storage here: starting something new still works
+    if(ENC_TOKEN){ gateNext = true; updateGate(true); return; }
+    openModal2("cloudBack"); document.getElementById("cloudName").value = defaultProjectName(); document.getElementById("cloudList").innerHTML = '<div class="cloudMsg">Connect your cloud storage in Settings to see your saved projects here.</div>'; return;
+  }
   cloudArm = null; cloudRen = null;
   document.getElementById("cloudName").value = defaultProjectName();
   const cs = document.getElementById("cloudSearch");
@@ -6023,14 +6040,14 @@ window.__cloudQuickSave = function(quiet){ return ghSave(quiet); };
 window.__cloudQuickSave.enabled = () => IS_WEB && cloudReady();
 // before opening another job, quietly save unsaved work in this one (website + cloud only)
 async function saveBeforeSwitch(nextName){
-  if(!window.__isDirty || !(measurements.length || docs.length) || !window.__cloudQuickSave.enabled()) return;
+  if(!window.__isDirty || !(measurements.length || docs.length || hasProp()) || !window.__cloudQuickSave.enabled()) return;
   if(nextName && nextName===slug(defaultProjectName())+".json") return;   // reopening this job = back to the saved copy
   try{ await ghSave(true); }catch{}
 }
 // auto-save to the cloud every 3 minutes while working on the website
 setInterval(() => {
-  if(IS_WEB && cloudReady() && window.__isDirty && (measurements.length || docs.length)
-     && !document.querySelector(".modalBack.open") && !drawing && !editDrag){
+  if(IS_WEB && cloudReady() && window.__isDirty && (measurements.length || docs.length || hasProp())
+     && !document.querySelector(".modalBack.open:not(#cloudBack)") && !drawing && !editDrag){
     ghSave(true);
   }
 }, 180000);
@@ -6039,8 +6056,8 @@ let startupDone = false;
 async function startupList(){
   if(startupDone){ openCloud(); return; }
   startupDone = true;
-  if(measurements.length || docs.length || categories.length){
-    if(window.__isDirty && (measurements.length || docs.length)){
+  if(measurements.length || docs.length || categories.length || hasProp()){
+    if(window.__isDirty && (measurements.length || docs.length || hasProp())){
       if(!window.__cloudQuickSave.enabled()){ if(restoredMsg) toast(restoredMsg); openCloud(); return; }
       toast("Saving your last session to the cloud…");
       if(!(await ghSave(true))){ toast("Your last session couldn't be saved to the cloud — it's still open"); openCloud(); return; }
@@ -6053,7 +6070,7 @@ document.getElementById("cloudMenuOpen").onclick = openCloud;
 document.getElementById("cloudClose").onclick = () => closeModal("cloudBack");
 document.getElementById("cloudNew").onclick = () => {
   closeModal("cloudBack");
-  if(measurements.length || categories.length || docs.length) askNewProject();
+  if(measurements.length || categories.length || docs.length || hasProp()) askNewProject();
   else toast("Fresh project — drop a PDF or switch to Map");
 };
 document.getElementById("cloudSettings").onclick = () => { closeModal("cloudBack"); updateGate("setup"); };
@@ -6062,7 +6079,7 @@ document.getElementById("cloudSignout").onclick = () => {
   closeModal("cloudBack"); toast("Storage disconnected");
 };
 document.getElementById("cloudSaveBtn").onclick = async () => {
-  if(!measurements.length && !docs.length && !categories.length){ toast("Nothing to save yet"); return; }
+  if(!measurements.length && !docs.length && !categories.length && !hasProp()){ toast("Nothing to save yet"); return; }
   projectName = document.getElementById("cloudName").value.trim() || defaultProjectName();
   syncTitle();
   const b = document.getElementById("cloudSaveBtn");
@@ -8351,6 +8368,6 @@ document.addEventListener("mousedown", e => { if(e.button===0 && e.target.closes
 // 📑 Quotes — the TerraTakeoff quote comparison (quotes.js), connected with a code from your TerraTakeoff account (pt-quotes-host.js)
 document.getElementById("tbQuotes").onclick = () => { if(window.ttQuotes) window.ttQuotes.open(); else toast("Loading…"); };
 </script>
-<script src="estimator.js?v=3.15.4"></script>
+<script src="estimator.js?v=3.16.0"></script>
 </body>
 </html>
