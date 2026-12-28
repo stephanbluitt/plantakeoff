@@ -452,6 +452,40 @@ function aiScaleFound(d){
   const s = scalesInText(String(d.sheet && d.sheet.scale_text || ""));
   return s.length ? s[0] : null;
 }
+// the number of items the plan's own words or schedule give for a count (0 = none written, or it's not a number of items)
+const planCountOf = it => it.kind==="count" && it.written_qty > 0 && (!String(it.written_unit||"").trim() || unitCode(it.written_unit)==="EA") ? Math.round(it.written_qty) : 0;
+const countOff = it => { const n = planCountOf(it); return n > 0 && (it.locations||[]).length !== n; };
+// counts whose marks don't add up to the plan's number, for each sheet the AI read. It's kept on the category, so counting again by hand settles it.
+function countMismatches(){
+  const out = [];
+  for(const c of categories){
+    if(!c.planCount || typeof c.planCount!=="object") continue;
+    for(const k of Object.keys(c.planCount)){
+      const plan = Math.round(num(c.planCount[k])), i = k.lastIndexOf(":"), doc = k.slice(0, i), page = parseInt(k.slice(i+1), 10);
+      if(!(plan > 0) || !(page > 0) || !docMeta(doc)) continue;
+      const marked = measurements.reduce((n, m) => n + (m.type==="count" && m.src==="pdf" && !m.sub && m.cat===c.id && m.doc===doc && m.page===page ? m.pts.length : 0), 0);
+      if(marked!==plan) out.push({c, k, doc, page, plan, marked});
+    }
+  }
+  return out;
+}
+function mismatchNote(){
+  const off = countMismatches(); if(!off.length) return "";
+  return '<div class="pNote warn" id="pCounts"><b>'+(off.length===1 ? "This count doesn't match the plan" : off.length+" counts don't match the plan")+'</b> — the price uses the items marked, so fix the marks first.'+
+    off.slice(0, 8).map((x, i) => '<div class="pCount"><span><b data-nt>'+esc(x.c.name)+'</b>: '+x.marked+' marked, the plan says <b>'+x.plan+'</b> <small data-nt>'+esc((docMeta(x.doc).name||"").replace(/\.pdf$/i, ""))+" · page "+x.page+'</small></span><button class="btn" data-cshow="'+i+'">Show on the plan</button><button class="btn" data-cok="'+i+'">'+x.marked+' is right</button></div>').join("")+
+    (off.length > 8 ? '<small>…and '+(off.length-8)+' more</small>' : "")+'</div>';
+}
+function wireMismatch(){
+  const off = countMismatches(), box = $("pCounts"); if(!box) return;
+  box.onclick = async e => {
+    const b = e.target.closest("button"); if(!b) return;
+    const x = off[+(b.dataset.cshow || b.dataset.cok || 0)]; if(!x) return;
+    if(b.dataset.cok!=null){ delete x.c.planCount[x.k]; changed(); renderTab(); return; }
+    closePanel(); await showDoc(x.doc, x.page, {focus:true});
+    if(typeof setActiveCat==="function"){ setActiveCat(x.c.id); refreshCatSelect(); refreshAll(); }
+    say(x.c.name+": "+x.marked+" marked, the plan says "+x.plan+" — add or delete marks until they match", 9000);
+  };
+}
 function showAiResult(L){
   const d = L.data, items = Array.isArray(d.items) ? d.items : [], sc = aiScaleFound(d);
   const icon = {area:"▰", line:"╱", count:"●"};
@@ -462,13 +496,16 @@ function showAiResult(L){
   if(sc && getFPU()==null) h += '<label class="eRow" style="margin-bottom:8px"><input type="checkbox" id="aiScale" checked> Set the scale to <b>'+esc(sc.label)+'</b> (written on the sheet)</label>';
   else if(sc) h += '<p class="eD">Scale written on the sheet: <b>'+esc(sc.label)+'</b> (yours is already set).</p>';
   else if(getFPU()==null) h += '<p class="eErr">No scale found on the sheet — set the scale before adding, or areas and lengths will show no size.</p>';
+  const off = items.filter(countOff).length;
+  if(off) h += '<div class="pNote warn" id="aiOff"><b>'+(off===1 ? "1 count doesn't match the plan" : off+" counts don't match the plan")+'</b> — look for the red words below. After you add them, fix the marks on the plan: the price uses the items marked.</div>';
   h += '<div class="eRow" style="margin-bottom:6px"><button class="btn" id="aiAllOn">All</button><button class="btn" id="aiAllOff">None</button><span class="eD" style="margin:0">'+items.length+' categories found</span></div><div class="eList">';
   items.forEach((it, i) => {
     h += '<div class="eItem"><input type="checkbox" data-ai="'+i+'" checked style="margin-top:6px">'+
       '<div><input class="cat" data-ainame="'+i+'" value="'+esc(it.category)+'"><div class="meta">'+icon[it.kind]+' '+esc(it.kind)+' · '+esc(geom(it))+
       (it.written_qty ? ' · on plan: <b>'+esc(nfmt(it.written_qty, 2)+" "+(it.written_unit||""))+'</b>' : '')+
+      (countOff(it) ? '<div class="aiBad">⚠️ The AI marked '+(it.locations||[]).length+', the plan says '+planCountOf(it)+'</div>' : '')+
       (it.description ? '<br>'+esc(it.description) : '')+(it.spec ? '<br><i>'+esc(it.spec)+'</i>' : '')+'</div></div>'+
-      '<span class="eChip '+(it.confidence==="high" ? "hi" : it.confidence==="low" ? "lo" : "")+'">'+esc(it.confidence)+'</span></div>';
+      (countOff(it) ? '<span class="eChip req">check the count</span></div>' : '<span class="eChip '+(it.confidence==="high" ? "hi" : it.confidence==="low" ? "lo" : "")+'">'+esc(it.confidence)+'</span></div>');
   });
   h += '</div>';
   if(Array.isArray(d.assumptions) && d.assumptions.length) h += '<div class="eNote"><b>Assumptions</b><br>'+d.assumptions.map(esc).join("<br>")+'</div>';
@@ -507,7 +544,7 @@ async function applyAi(L){
     const n = await addAiItems(L, picked, !!($("aiScale") && $("aiScale").checked));
     if(!n) return;
     closeAi();
-    say(addedText(n)+" — check them; ⌘Z takes it all back", 9000);
+    say(addedText(n)+(n.off ? " · ⚠️ "+(n.off===1 ? "1 count doesn't" : n.off+" counts don't")+" match the plan" : "")+" — check them; ⌘Z takes it all back", 9000);
   }finally{ stop(); go.disabled = false; }
 }
 function addedText(n){
@@ -529,6 +566,7 @@ async function addAiItems(L, picked, setScale){
   }
   await new Promise(r => setTimeout(r, 30));
   const keepCat = activeCatId, keepCut = typeof smartCut!=="undefined" ? smartCut : false;
+  const planned = new Map(), pageKey = L.doc+":"+L.page;   // what the plan's own words say, per category
   let nArea = 0, nTraced = 0, nLine = 0, nCount = 0, nFail = 0;
   try{
     pushHistory();
@@ -545,6 +583,7 @@ async function addAiItems(L, picked, setScale){
       if(it.kind==="count"){
         const pts = (it.locations||[]).map(p => toPlan(L, p));
         if(pts.length){ add(c, "count", pts); nCount += pts.length; }
+        const n = planCountOf(it); if(n) planned.set(c, (planned.get(c)||0) + n);
       } else if(it.kind==="line"){
         for(const path of it.paths||[]){
           const pts = (path.points||[]).map(p => toPlan(L, p));
@@ -572,13 +611,14 @@ async function addAiItems(L, picked, setScale){
         }
       }
     }
+    for(const [c, n] of planned) c.planCount = Object.assign({}, c.planCount, {[pageKey]:n});
   }finally{
     try{ smartCut = keepCut; }catch{}
     activeCatId = !keepCat || categories.some(c => c.id===keepCat) ? keepCat : "";
     if(typeof scaleHintCheck==="function") try{ scaleHintCheck(); }catch{}
     refreshCatSelect(); refreshAll(); changed();
   }
-  return {area:nArea, traced:nTraced, line:nLine, count:nCount, fail:nFail};
+  return {area:nArea, traced:nTraced, line:nLine, count:nCount, fail:nFail, off:countMismatches().filter(x => x.k===pageKey && planned.has(x.c)).length};
 }
 
 // ======================= 💲 Estimate panel =======================
@@ -801,6 +841,7 @@ function renderEstSimple(){
       ${EST.lines.length ? `<div class="pSub">It costs you <b>${money(t.cost)}</b> · ${keep >= 0 ? "you keep" : '<span class="pBad">you lose'} <b>${money(Math.abs(keep))}</b>${t.price > 0 ? " ("+nfmt(Math.abs(t.margin), 0)+"%)" : ""}${keep >= 0 ? "" : "</span>"}${t.days >= 0.05 ? " · about "+nfmt(t.days, 1)+" days for a crew of "+esc(R.crew) : ""}</div>` : ""}</div>
     ${EST.lines.length ? `<label class="pProfit">Profit I want<span><input id="eMargin" data-k="margin" inputmode="decimal" value="${esc(r2(margin))}">%</span></label><button class="btn primary big" data-go="prop">Proposal →</button>` : ""}</div>
   ${lastGone ? '<div class="pNote">“'+esc(lastGone.g)+'” is out of the price. <button class="btn" id="pUndo">↶ Put it back</button></div>' : ""}
+  ${mismatchNote()}
   ${none.length ? '<div class="pNote warn"><b>'+(none.length===1 ? "“"+esc(none[0])+"” needs a price" : none.length+" works need a price")+'</b> — it counts as $0 until you type one.</div>' : ""}
   ${more.length ? '<div class="pNote">Measured but not in the price: <b data-nt>'+more.map(c => esc(c.name)).join(", ")+'</b> <button class="btn primary" id="pMore">＋ Put '+(more.length===1 ? "it" : "them")+' in</button></div>' : ""}
   ${loose.length ? '<div class="pNote"><b>What '+(loose.length===1 ? "is this" : "are these")+'?</b> Measured without a category, so not in the price yet:<div class="pLoose">'+loose.slice(0, 12).map(x => '<label><span data-nt>'+esc(x.m.name || tr("Measurement"))+' · '+nfmt(x.v, 0)+' '+x.unit+'</span><select data-loose="'+esc(x.m.id)+'">'+kindOptions(FROM_UNIT[x.unit], "", "Pick the work…")+'</select></label>').join("")+(loose.length > 12 ? '<small>…and '+(loose.length-12)+' more</small>' : "")+'</div></div>' : ""}
@@ -842,6 +883,7 @@ function workInside(g, w, T, q, p, t){
       <button class="btn" data-act="drop">🗑 Take it out</button></div></div>`;
 }
 function wireEstSimple(){
+  wireMismatch();
   const root = $("eMain"), gOf = e => { const x = e.target.closest(".pWork"); return x ? x.dataset.g : ""; };
   const done = () => { changed(); redraw(); };
   if($("eAiDraft")) $("eAiDraft").onclick = aiDraftEstimate;
@@ -989,7 +1031,7 @@ function renderEstTable(){
   const margin = R.markup > 0 ? R.markup/(100+R.markup)*100 : 0;
   $("eMain").innerHTML = `
   <div class="eCard"><div class="eRow" style="justify-content:space-between">
-    <div><h3 style="margin:0">Spreadsheet</h3><p class="eD" style="margin:4px 0 0">${simple ? "Put in what one unit costs you in material and how many labor hours it takes. Quantities come from your takeoff by themselves." : "Each line takes its quantity from a takeoff category (it follows your measurements) or a number you type. Costs are per unit: material $, labor hours, equipment $ and subcontract $."}</p></div>
+    <div>${mismatchNote()}<h3 style="margin:0">Spreadsheet</h3><p class="eD" style="margin:4px 0 0">${simple ? "Put in what one unit costs you in material and how many labor hours it takes. Quantities come from your takeoff by themselves." : "Each line takes its quantity from a takeoff category (it follows your measurements) or a number you type. Costs are per unit: material $, labor hours, equipment $ and subcontract $."}</p></div>
     <div class="eRow"><button class="btn primary" id="eAiDraft"${aiOn() ? "" : " hidden"}>✨ Fill it in with AI</button><button class="btn" id="eFromTk" title="One line for each category of the takeoff">⤓ Lines from takeoff</button><button class="btn" id="eAdd">＋ Line</button>
       <button class="btn primary" id="eMore">← Back to the simple view</button></div></div>
     <div class="eBusy" id="eBusy"></div><div class="eErr" id="eErr" hidden></div>
@@ -1033,6 +1075,7 @@ function totHTML(t, simple){
 function lineById(id){ return EST.lines.find(l => l.id===id); }
 function wireEst(){
   const root = $("eMain");
+  wireMismatch();
   $("eAdd").onclick = () => { EST.lines.push({id:uid(), group:"General", desc:"", cat:"", meas:"", factor:1, qty:0, unit:"EA", waste:0, mat:0, hrs:0, equip:0, sub:0, note:"", src:"", tax:true}); changed(); renderTab(); };
   $("eFromTk").onclick = linesFromTakeoff;
   $("eAiDraft").onclick = aiDraftEstimate;
@@ -1419,8 +1462,9 @@ function renderProp(){
     const c = company(), none = [...totals().gprice].filter(([, p]) => !(p > 0)).map(([g]) => g);
     const m = [!c.name && "your company name", !cl.name && "the customer's name", !EST.job.address && "the job address"].filter(Boolean);
     const el = $("ePrMiss"); if(!el) return;
-    el.className = "pNote"+(m.length || none.length || !EST.lines.length ? " warn" : " ok");
-    el.innerHTML = !EST.lines.length ? "There's no price yet. Go back to <b>1 · Price</b> first." : (none.length ? "<b>No price yet:</b> <span data-nt>"+esc(none.join(", "))+".</span> " : "")+(m.length ? "<b>Missing:</b> <span data-nt>"+esc(m.map(tr).join(", "))+".</span>" : none.length ? "" : "✓ <b>Ready to send.</b>");
+    const off = countMismatches();
+    el.className = "pNote"+(m.length || none.length || off.length || !EST.lines.length ? " warn" : " ok");
+    el.innerHTML = (off.length ? "⚠️ <b>Counts that don't match the plan:</b> <span data-nt>"+esc(off.map(x => x.c.name+" ("+x.marked+" marked, plan says "+x.plan+")").join(", "))+".</span> " : "")+(!EST.lines.length ? "There's no price yet. Go back to <b>1 · Price</b> first." : (none.length ? "<b>No price yet:</b> <span data-nt>"+esc(none.join(", "))+".</span> " : "")+(m.length ? "<b>Missing:</b> <span data-nt>"+esc(m.map(tr).join(", "))+".</span>" : none.length || off.length ? "" : "✓ <b>Ready to send.</b>"));
   };
   root.querySelectorAll("[data-p]").forEach(i => { i.oninput = () => { P[i.dataset.p] = ["valid", "deposit", "progress", "final"].includes(i.dataset.p) ? num(i.value) : i.value; changed(); prevSoon(); }; });
   root.querySelectorAll("[data-c]").forEach(i => { i.oninput = () => { const c = company(); c[i.dataset.c] = i.value; lsSet(LS.company, c); miss(); prevSoon(); }; });
@@ -1687,7 +1731,7 @@ function wire(){
   if($("pmAI")) $("pmAI").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openAi(); });
   if($("pmEst")) $("pmEst").addEventListener("click", () => { if(typeof closePops==="function") try{ closePops(); }catch{} openPanel(); });
   if(IS_TT && typeof ES!=="undefined"){ for(const k in SCREEN_ES) if(ES[k]==null) ES[k] = SCREEN_ES[k]; ES_RX.push(...SCREEN_ES_RX); if(es()) for(const x of ["tbEst", "pmEst"]) if($(x)) trTree($(x)); }
-  window.ptEstimator = {openAi, openPanel, totals, pricePer, storeSells, readPriceLines, get est(){ return EST; }};
+  window.ptEstimator = {openAi, openPanel, totals, pricePer, storeSells, readPriceLines, countMismatches, showAiResult, addAiItems, get est(){ return EST; }};
 }
 if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", wire); else wire();
 })();
