@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-9wMXEkJ5eZO4EUIdG6SRvDaQlGlPgPzomJ8RqqriwGQ=' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://*.workers.dev https://terratakeoff.com https://api.github.com https://*.githubusercontent.com https://*.arcgis.com https://server.arcgisonline.com https://photon.komoot.io https://nominatim.openstreetmap.org https://s3-us-west-2.amazonaws.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://*.googleapis.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com blob: data:; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-src https://*.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-T6fKF47CGWh9WriUVt/u3RqpnjqpWOiw0A2sHNrMies=' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://*.workers.dev https://terratakeoff.com https://api.github.com https://*.githubusercontent.com https://*.arcgis.com https://server.arcgisonline.com https://photon.komoot.io https://nominatim.openstreetmap.org https://s3-us-west-2.amazonaws.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://*.googleapis.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com blob: data:; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-src https://*.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,7 +18,7 @@
 <link rel="dns-prefetch" href="https://photon.komoot.io">
 <link rel="dns-prefetch" href="https://nominatim.openstreetmap.org">
 <link rel="stylesheet" href="quotes.css?v=3.11.0">
-<link rel="stylesheet" href="estimator.css?v=3.16.0">
+<link rel="stylesheet" href="estimator.css?v=3.17.0">
 <script src="plans.js?v=3.11.0"></script>
 <script src="pt-quotes-host.js?v=3.11.0"></script>
 <script type="module" src="quotes.js?v=3.11.0"></script>
@@ -684,13 +684,15 @@
   @media (max-width:840px){ #toolsPill .tool, #toolsPill .tool2{width:46px; height:46px;} #toolsPill .tsep{width:1px; height:30px; margin:0 3px;} .tool2 .tip{display:none;} }
   @media (max-width:700px){ #helpDock{display:none !important;} }
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="phone.css?v=3.17.0">
 </head>
 <body data-mode="pdf">
 
 <div id="topbar">
   <button id="appMenuBtn" data-pop="project" title="Project menu" aria-label="Project menu">
     <svg class="ham" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
-    <strong data-nt>PLAN<span>TAKEOFF</span> <em>3.16.0</em></strong> <span class="chev">▾</span>
+    <strong data-nt>PLAN<span>TAKEOFF</span> <em>3.17.0</em></strong> <span class="chev">▾</span>
   </button>
   <input type="text" id="projTitle" placeholder="Untitled project" title="Project name — used when saving and in reports">
   <button id="saveState" class="saveState" hidden></button>
@@ -1221,7 +1223,7 @@
   <button class="btn" id="restoreNo">Dismiss</button>
 </div>
 
-<script src="lang.js?v=3.16.0"></script>
+<script src="lang.js?v=3.17.0"></script>
 <script>
 // 1.27: pdf.js and the map library load without holding up the first screen; code that needs one waits for it here
 const whenLib = name => new Promise(res => { if(window[name]) return res(window[name]); const iv = setInterval(() => { if(window[name]){ clearInterval(iv); res(window[name]); } }, 25); });
@@ -2944,32 +2946,35 @@ overlay.addEventListener("dblclick", e => { e.preventDefault(); if(Date.now() - 
 
 // touch: pinch zoom on PDF (two fingers), CSS preview then commit
 let pinchActive=false, pinch0=null;
+const pinchAt = e => { const [a,b] = e.touches; return {d:Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY), x:(a.clientX+b.clientX)/2, y:(a.clientY+b.clientY)/2}; };
 overlay.addEventListener("touchstart", e => {
   if(e.touches.length===2){
     pinchActive = true;
-    const [a,b] = e.touches;
-    pinch0 = { d: Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY), zoom, sl:wrap.scrollLeft, st:wrap.scrollTop };
+    const m = pinchAt(e), r = overlay.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+    pinch0 = {d:m.d||1, zoom, x:m.x, y:m.y, px:(m.x-r.left)/zoom, py:(m.y-r.top)/zoom, k:1, mx:m.x, my:m.y};   // px, py: the spot of the plan between the fingers
+    stage.style.transformOrigin = (m.x-sr.left)+"px "+(m.y-sr.top)+"px";
     e.preventDefault();
   }
 }, {passive:false});
 overlay.addEventListener("touchmove", e => {
-  if(pinchActive && e.touches.length===2){
-    const [a,b] = e.touches;
-    const d = Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY);
-    const k = Math.max(0.4, Math.min(2.5, d/pinch0.d));
-    stage.style.transform = "scale("+k+")";
+  if(pinch0 && e.touches.length===2){
+    const m = pinchAt(e), g = pinch0;
+    g.k = Math.max(0.2, Math.min(MAX_ZOOM, g.zoom*m.d/g.d))/g.zoom; g.mx = m.x; g.my = m.y;
+    stage.style.transform = "translate("+(m.x-g.x)+"px, "+(m.y-g.y)+"px) scale("+g.k+")";
     e.preventDefault();
   }
 }, {passive:false});
-overlay.addEventListener("touchend", e => {
-  if(pinchActive && e.touches.length<2){
-    const k = parseFloat((stage.style.transform.match(/scale\(([\d.]+)\)/)||[])[1]||1);
-    stage.style.transform = "";
-    zoom = Math.max(0.2, Math.min(MAX_ZOOM, pinch0.zoom * k));
-    renderPage(); updateBar();
-    setTimeout(()=>{ pinchActive=false; }, 120);
-  }
-});
+function endPinch(e){
+  if(!pinch0 || e.touches.length>1) return;
+  const g = pinch0; pinch0 = null;
+  stage.style.transform = ""; stage.style.transformOrigin = "";
+  zoom = g.zoom*g.k;
+  renderPage().then(() => { const r = overlay.getBoundingClientRect(); wrap.scrollLeft += r.left+g.px*zoom-g.mx; wrap.scrollTop += r.top+g.py*zoom-g.my; });
+  updateBar();
+  setTimeout(() => { pinchActive = false; }, 300);   // the finger that lifts last places nothing
+}
+overlay.addEventListener("touchend", endPinch);
+overlay.addEventListener("touchcancel", endPinch);
 
 // ================= finish / keyboard =================
 function finishDrawing(){
@@ -3206,7 +3211,7 @@ function setTool(t, cut){
   document.querySelectorAll(".tool").forEach(b=>b.classList.toggle("active", cutTool ? b.id==="toolCut" : b.dataset.tool===t));
   const _tn = document.getElementById("toolName"); if(_tn) _tn.textContent = t.toUpperCase();
   overlay.style.cursor = t==="select" ? "grab" : DRAW_CURSOR;
-  overlay.style.touchAction = t==="select" ? "auto" : "none";
+  overlay.style.touchAction = t==="select" ? "pan-x pan-y" : "none";
   if(map) map.getContainer().style.cursor = t==="select" ? "" : DRAW_CURSOR;
   curveMode = false;
   drawOverlay(); drawTemp(); updateFab(); updateLive();
@@ -3805,7 +3810,7 @@ document.getElementById("printBtn").onclick = async () => {
   document.body.appendChild(f);
   f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
   setTimeout(()=>{
-    f.contentWindow.focus(); f.contentWindow.print();
+    phonePrint(f.contentWindow);
     setTimeout(()=>f.remove(), 60000);
   }, 400);
 };
@@ -4614,7 +4619,7 @@ function cleanProject(d, depth){
 }
 function applyProject(data){
   cleanProject(data);
-  docLayersOff = data.layersOff || {}; layerInfo.clear();
+  docLayersOff = data.layersOff || {}; if(layerInfo) layerInfo.clear();   // not there yet when the last session comes back at start
   verClockStart = Date.now();
   docStore.clear(); baseCache.clear(); if(planImgs){ planImgs.clear(); planImgBytes = 0; }
   undoStack.length = 0; redoStack.length = 0; updateUndoBtns();   // a different job starts a fresh undo history
@@ -6018,12 +6023,13 @@ async function ghSaveCore(quiet){
     return false;
   }
   window.__isDirty = false;
+  storeSet(AS_KEY, JSON.stringify(Object.assign(serializeProject(), {_dirty:false})));   // the copy on this device knows where the plans are stored
   if(!quiet || failed) toast('Saved to cloud — "'+defaultProjectName()+'"'+(!docs.length ? ""
     : failed ? " ("+failed+" plan PDF upload"+(failed>1?"s":"")+" failed — will retry next save)"
     : missing ? " ("+missing+" plan"+(missing>1?"s aren't":" isn't")+" loaded — add the PDF again)"
     : " ("+(docs.length>1 ? docs.length+" plan PDFs" : "PDF")+" included)"));
-  // tidy up this job's plan files that nothing points at any more (removed plans, old parts)
-  try{
+  // tidy up this job's plan files that nothing points at any more (removed plans, old parts). Not while a plan is missing: its file may be one of them
+  if(!missing) try{
     const keep = new Set();
     for(const d of data.docs) if(d.ref) refFiles(d.ref, d.parts).forEach(n => keep.add(n));
     for(const r of versionRefs()) refFiles(r.ref, r.parts).forEach(n => keep.add(n));   // plans a version can bring back
@@ -6056,12 +6062,14 @@ let startupDone = false;
 async function startupList(){
   if(startupDone){ openCloud(); return; }
   startupDone = true;
+  if(window.__phPlans) await window.__phPlans;   // the iPhone keeps the open plans (phone.js)
   if(measurements.length || docs.length || categories.length || hasProp()){
     if(window.__isDirty && (measurements.length || docs.length || hasProp())){
       if(!window.__cloudQuickSave.enabled()){ if(restoredMsg) toast(restoredMsg); openCloud(); return; }
       toast("Saving your last session to the cloud…");
       if(!(await ghSave(true))){ toast("Your last session couldn't be saved to the cloud — it's still open"); openCloud(); return; }
     }
+    if(window.__phStay){ toast(t("Back where you left off")); return; }
     startFresh();
   }
   openCloud();
@@ -7273,7 +7281,7 @@ document.addEventListener("visibilitychange", tick);
 // ================= PDF layers (optional content): show or hide them =================
 // Some plan sets keep information on layers (planting, utilities, dimensions…). Each layer can be shown or hidden;
 // only what's drawn changes, the PDF isn't edited. Hidden layers are kept with the project, per plan.
-var layerInfo = new Map(), docLayersOff = {};   // plan id → {groups:[{id, name, depth}], startOff:[…]} or null · plan id → hidden ids
+var layerInfo = new Map(), docLayersOff = docLayersOff || {};   // plan id → {groups:[{id, name, depth}], startOff:[…]} or null · plan id → hidden ids
 async function layersOf(docId){
   if(layerInfo.has(docId)) return layerInfo.get(docId);
   const st = docStore.get(docId);
@@ -8368,6 +8376,7 @@ document.addEventListener("mousedown", e => { if(e.button===0 && e.target.closes
 // 📑 Quotes — the TerraTakeoff quote comparison (quotes.js), connected with a code from your TerraTakeoff account (pt-quotes-host.js)
 document.getElementById("tbQuotes").onclick = () => { if(window.ttQuotes) window.ttQuotes.open(); else toast("Loading…"); };
 </script>
-<script src="estimator.js?v=3.16.0"></script>
+<script src="estimator.js?v=3.17.0"></script>
+<script src="phone.js?v=3.17.0"></script>
 </body>
 </html>

@@ -1762,7 +1762,7 @@ function renderProp(){
     const rd = new FileReader(); rd.onload = () => { if(/^data:image\/(png|jpeg|webp|svg\+xml);base64,/.test(rd.result)){ const c = company(); c.logo = rd.result; lsSet(LS.company, c); prevNow(); } }; rd.readAsDataURL(file);
   };
   const gate = () => typeof window.__trialExportGate!=="function" || window.__trialExportGate();
-  $("ePrPrint").onclick = () => { if(!gate()) return; prevNow(); const w = $("ePrev").contentWindow; setTimeout(() => { w.focus(); w.print(); }, 150); };
+  $("ePrPrint").onclick = () => { if(!gate()) return; prevNow(); const w = $("ePrev").contentWindow; setTimeout(() => phonePrint(w), 150); };
   $("ePrMail").onclick = () => { if(gate()) mailProposal(); };
   $("ePrCopy").onclick = async () => { if(!gate()) return; try{ await navigator.clipboard.writeText(proposalText()); say("Proposal text copied"); }catch{ say("Couldn't copy — select the text in the preview instead"); } };
   wireAreas(root); wireMismatch(); miss(); prevNow();

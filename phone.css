@@ -1,0 +1,106 @@
+/* TerraTakeoff / PLAN TAKEOFF on the iPhone. Only phones get this (made in tools/phone317). Loaded last. */
+.phOnly, #phLoupe{display:none;}
+#phPrint{display:none;}
+@media print{ body.phPrinting{display:block !important; height:auto !important; overflow:visible !important; background:#fff !important;} html:has(body.phPrinting){height:auto !important; overflow:visible !important;}
+  body.phPrinting > *:not(#phPrint){display:none !important;} body.phPrinting::before, body.phPrinting::after{display:none !important;} body.phPrinting > #phPrint{display:block !important;} }
+/* the magnifier for placing a point with a finger */
+#phLoupe{position:fixed; z-index:4000; width:132px; height:132px; border-radius:50%; border:3px solid var(--amber); background:#fff; box-shadow:0 8px 30px rgba(0,0,0,.4); pointer-events:none; overflow:hidden;}
+#phLoupe.show{display:block;} #phLoupe canvas{width:100%; height:100%; display:block;}
+/* sheets that slide up from the bottom */
+.phSheet{position:fixed; inset:0; z-index:7000; background:rgba(1,10,9,.5); display:flex; align-items:flex-end; justify-content:center;}
+.phSheet > div{width:100%; max-width:560px; max-height:85vh; overflow:auto; background:var(--solid); color:var(--ink); border-radius:20px 20px 0 0; padding:22px 20px calc(20px + env(safe-area-inset-bottom,0px)); font-size:16px; line-height:1.45;}
+.phSheet h2{font-size:21px; margin:0 0 6px;} .phSheet p{color:var(--dim); margin:0 0 14px; overflow-wrap:anywhere;} .phSheet ol{margin:0 0 16px; padding-left:24px;} .phSheet li{margin:8px 0;}
+.phSheet button{display:block; width:100%; min-height:50px; border-radius:13px; border:1px solid var(--line); background:var(--panel2); color:var(--ink); font-size:17px; font-weight:700; margin-top:10px; cursor:pointer;}
+.phSheet button.main{background:var(--amber); color:var(--onacc); border-color:transparent;}
+@media (max-width:640px){
+  html, html body{height:100dvh;}
+  .phOnly{display:block;}
+  /* the dark strip behind the clock and the battery (their text is white) */
+  body::before{content:""; position:fixed; left:0; right:0; top:0; height:var(--sat); background:#03110F; z-index:6500;}
+  /* screens at the bottom, where the thumb is; everything that floats sits above them (it all counts from --sab) */
+  html body{--home:env(safe-area-inset-bottom,0px); --tabs:calc(54px + var(--home)*.7); --sab:var(--tabs); grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; grid-template-areas:"top" "canvas" "nav";}
+  #mainNav{padding:3px 4px calc(3px + var(--home)*.7); border-bottom:0; border-top:1px solid var(--line);}
+  #mainNav button{min-height:48px; font-size:11px; letter-spacing:-.1px;} #mainNav button i{font-size:19px; line-height:1.25;}
+  #estPanel, #cloudBack.modalBack{grid-row:2;}
+  /* top bar: menu · name · undo · save · list */
+  #topbar{overflow:visible; gap:4px; padding:calc(5px + var(--sat)) 8px 5px;}
+  #topbar #appMenuBtn{width:44px; height:44px; padding:0; justify-content:center; border:0; box-shadow:none; background:none;}
+  #topbar #appMenuBtn strong{display:none;} #topbar #appMenuBtn .ham{width:23px; height:23px; stroke:var(--ink);}
+  #topbar #projTitle{flex:1 1 0; width:0; min-width:0; max-width:none; height:44px; font-size:16px; padding:6px 4px; text-overflow:ellipsis;}
+  #topbar .saveState{font-size:11px; padding:4px 2px; max-width:76px; white-space:normal; line-height:1.15; text-align:right;}
+  #topbar #topRight{gap:2px; margin-left:0; flex:none;}
+  #topRight #trialPill, #topRight #redoBtn, #topRight #tbAI, #topRight #tbQuotes, #topRight #tbNew, #topRight #shareBtn, #topRight #settingsBtn{display:none !important;}
+  #topRight .ibtn{width:44px; height:44px; font-size:21px;} #topRight #saveBtn{order:0; height:38px; padding:0 14px; font-size:15px; margin:0 2px;} #topRight #undoBtn{order:-1;} #topRight #listToggle{order:1; font-size:0;}
+  #listToggle::before{content:"📋"; font-size:20px;}
+  /* tools: all of them in view */
+  #toolsPill{left:8px; right:8px; transform:none; justify-content:space-between; padding:4px; bottom:calc(58px + var(--sab));}
+  #toolsPill .tool, #toolsPill .tool2{width:auto; flex:1 1 0; min-width:0; height:50px;} #toolsPill .cap{font-size:10px;}
+  #toolsPill .tsep, #toolMagnet, #toolCurves, #toolHelp{display:none !important;}
+  #navPill{left:8px; right:8px; transform:none; max-width:none; bottom:calc(8px + var(--sab)); padding:2px 4px; justify-content:space-between; gap:0; overflow:hidden;}
+  #navPill .pbtn{height:42px; min-width:40px; padding:0 6px; flex:none; font-size:18px;} #navPill .pdiv, #zoomOut, #zoomIn, #pdfInvert, #scaleChip .lbl{display:none !important;}
+  #navPill #docChip, #navPill #layersChip, #navPill #findChip{width:42px; padding:0; gap:0; font-size:0; border:0;} #navPill #docChip > *, #navPill #layersChip > *{display:none !important;}
+  #docChip::before{content:"📄"; font-size:19px;} #layersChip::before{content:"◫"; font-size:21px;} #findChip::before{content:"🔎"; font-size:18px;}
+  #pageInfo{min-width:40px; font-size:13px; white-space:nowrap;} #zoomInfo{min-width:0; font-size:13px;} #scaleChip .val{font-size:12px; max-width:84px; line-height:1.15;}
+  #stage{margin:26px auto 48vh;}   /* the bottom of the sheet can come up from behind the bars */
+  /* bars that come and go: one above the tools, questions at the top of the plan. They never cover each other */
+  #fab, #livePill, #smartBar, #countBar{left:50%; bottom:calc(124px + var(--sab)); max-width:calc(100vw - 16px);}
+  #fab{gap:5px; width:max-content; padding:5px;} #fab > *{flex:none;} #fab #fabCut{display:none;} #fab #fabVal{flex:0 1 auto; min-width:52px; padding:0 4px;} #fab .btn, #countBar .btn, #smartBar .btn, #scaleHint .btn, #nameHint .btn{min-height:44px; min-width:44px; font-size:14px; padding:0 10px; white-space:nowrap;} #fabVal{font-size:12.5px;}
+  #countBar .sl, #smartBar .sl{white-space:nowrap;}
+  #scaleHint{left:8px; right:8px; transform:none; top:calc(64px + var(--sat)); bottom:auto; max-width:none;}
+  #nameHint{left:8px; right:8px; width:auto; transform:none; top:calc(64px + var(--sat)); bottom:auto;} #nameHint input{font-size:16px; min-height:44px;}
+  body:has(#nameHint.show) #scaleHint{display:none;}
+  #toast, body:has(#fab.show) #toast{bottom:calc(184px + var(--sab)); width:max-content; max-width:min(340px, calc(100vw - 24px)); font-size:14px;}
+  body[data-screen] #toast{bottom:calc(16px + var(--sab));}
+  body #findBar, body #restoreBar, body #updBar{top:calc(62px + var(--sat));} body #findBar .btn{min-height:42px; min-width:42px;} #findBar input{font-size:16px;}
+  /* the map */
+  .leaflet-control-zoom{display:none;}
+  #searchBox{left:8px !important; right:8px !important; width:auto !important; max-width:none !important; top:8px !important; transform:none !important;} #searchBox #addrInput{flex:1 1 0; min-width:0; width:auto; height:46px; font-size:16px;} #addrGo{min-width:52px; height:46px;}
+  #baseSwitch{top:62px; left:8px; right:auto; height:42px; font-size:16px; max-width:58vw;} #histBtn{top:62px; right:8px; height:42px; font-size:14px;} #histPill{bottom:calc(124px + var(--sab)); max-width:calc(100vw - 16px); overflow-x:auto;} #histPill .pbtn{height:42px; min-width:42px;}
+  body[data-mode="map"] #toolsPill{bottom:calc(20px + var(--sab));} body[data-mode="map"] #fab, body[data-mode="map"] #livePill, body[data-mode="map"] #smartBar{bottom:calc(86px + var(--sab));}
+  .leaflet-bottom{padding-bottom:0;}
+  /* the measurements */
+  #side{--sab:env(safe-area-inset-bottom,0px); width:100vw; z-index:1800; border:0;}
+  #side #closeSide{width:44px; height:44px; font-size:20px;} #side input, #side select{font-size:16px; min-height:42px;} #side .btn, #side .hideAll{min-height:40px;}
+  /* menus come up from the bottom, with room for a finger */
+  .pop, .pop.ctxMenu{left:0 !important; right:0 !important; top:auto !important; bottom:0 !important; width:100% !important; min-width:0 !important; max-width:none !important; max-height:78dvh !important; overflow-y:auto; border-radius:20px 20px 0 0; padding:12px 10px calc(14px + var(--home)); z-index:6000;}
+  .pop .mi, .ctxMenu .mi{min-height:48px; font-size:16px; padding:8px 12px;} .pop .mi .k{display:none;} .pop .ph{font-size:12px;} .pop .mchk{font-size:15px; min-height:44px;} .pop .mchk input{width:22px; height:22px; margin-right:10px;}
+  .pop input, .pop select{font-size:16px !important; min-height:40px;} .drow .dn{font-size:16px;} .drow .dm{font-size:12px;} .dbtn{min-width:42px; min-height:44px; font-size:16px;} .lbtn{min-height:42px;} .lrow{min-height:42px; font-size:15px;}
+  body:has(.pop.open){cursor:pointer;}   /* so a press outside closes it (Safari needs this) */
+  body:has(.pop.open)::after{content:""; position:fixed; inset:0; background:rgba(1,10,9,.42); z-index:5900;}
+  #pop-project #pmEst, #pop-project #pmProp, #pop-project #cloudMenuOpen{display:none;}   /* they're the tabs */
+  /* windows */
+  .modalBack:not(#cloudBack){padding:calc(10px + var(--sat)) 10px calc(10px + var(--home)); z-index:6100;} .modalBack:not(#cloudBack) > .modal{width:100% !important; max-width:none !important; max-height:100%; overflow:auto;}
+  .eBack{padding:calc(10px + var(--sat)) 10px calc(10px + var(--home)); z-index:6100;} .eBack .eModal{max-height:100%;} .eBack button{min-height:44px;}
+  .modal input:not([type=checkbox]), .modal select, .modal textarea{font-size:16px; min-height:44px;} .modal .btn{min-height:46px; font-size:15px;}
+  #cloudBack.modalBack > .modal{padding-top:16px;} #cloudBack #cloudClose{display:none;}
+  #estPanel button{min-height:40px;}
+  /* the start screen says what a finger can do */
+  #dropHint{padding:16px 16px 150px;} #dropHint > div:not(.phOnly):not(#hintSampleRow){display:none;} #hintSampleRow button{min-height:44px; font-size:15px;}
+  #phStart{width:100%; max-width:420px;} #phStart button{display:flex; align-items:center; gap:14px; width:100%; min-height:68px; margin:10px 0; padding:12px 16px; border:1.5px solid var(--line); border-radius:16px; background:var(--solid); color:var(--ink); font-size:18px; font-weight:750; text-align:left; cursor:pointer;} #phStart button.main{background:var(--amber); color:var(--onacc); border-color:transparent;} #phStart i{font-style:normal; font-size:27px;}
+  #phTrial{display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:50px; margin:0 0 14px; padding:8px 16px; border:1.5px solid var(--amber); border-radius:14px; background:var(--solid); color:var(--ink); font-size:16px; font-weight:700; text-align:left; cursor:pointer;} #phTrial[hidden]{display:none;}
+  #phInstall{display:none; align-items:center; gap:10px; margin:0 0 16px; padding:14px; border-radius:16px; background:var(--panel2); font-size:15px;} #phInstall.show{display:flex;} #phInstall b{display:block; font-size:16px;} #phInstall span{flex:1;} #phInstall button{min-height:44px; min-width:44px; border:0; border-radius:11px; font-size:15px; font-weight:700; background:none; color:var(--dim);} #phInstall button.main{background:var(--amber); color:var(--onacc); padding:0 14px;}
+}
+@media (max-width:389px){ #navPill .pbtn{min-width:36px; padding:0 4px;} #navPill #docChip, #navPill #layersChip, #navPill #findChip{width:36px;} #scaleChip .val{font-size:11px; max-width:66px;} #pageInfo{min-width:34px;} }
+/* the phone on its side */
+@media (max-height:500px) and (pointer:coarse){
+  html, html body{height:100dvh;}
+  #topbar{padding-left:calc(10px + env(safe-area-inset-left,0px)); padding-right:calc(10px + env(safe-area-inset-right,0px));}
+  #mainNav{padding:2px calc(10px + env(safe-area-inset-right,0px)) 2px calc(10px + env(safe-area-inset-left,0px));} #mainNav button{flex-direction:row; gap:6px; min-height:36px; padding:2px 8px;}
+  html body{grid-template-columns:minmax(0,1fr); grid-template-areas:"top" "nav" "canvas";}
+  /* tools on the left, pages and scale on the right, the measurements in a drawer */
+  body #toolsPill{left:calc(8px + env(safe-area-inset-left,0px)); right:auto; top:auto; bottom:calc(4px + var(--sab)); transform:none; flex-direction:row; padding:3px;} #toolsPill .tool, #toolsPill .tool2{height:44px; width:46px;} #toolsPill .tsep, #toolMagnet, #toolCurves, #toolHelp{display:none !important;}
+  #navPill{left:auto; right:calc(8px + env(safe-area-inset-right,0px)); transform:none; bottom:calc(4px + var(--sab)); padding:3px; gap:0;} #navPill .pbtn{height:44px; min-width:34px; padding:0 4px;} #pageInfo, #zoomInfo{min-width:38px;} #navPill .pdiv, #zoomOut, #zoomIn, #pdfInvert, #layersChip, #scaleChip .lbl, #docName, #docChip .chev{display:none !important;}
+  #navPill #findChip{width:40px; font-size:0; padding:0;} #findChip::before{content:"🔎"; font-size:18px;}
+  #fab, #livePill, #smartBar, #countBar, #scaleHint, #nameHint{left:50%; bottom:calc(64px + var(--sab));} #toast, body:has(#fab.show) #toast{bottom:auto; top:104px;}
+  #topRight #listToggle{display:flex; font-size:0; width:42px;} #listToggle::before{content:"📋"; font-size:20px;} #topRight #tbNew, #topRight #tbQuotes, #topRight #trialPill{display:none !important;} .tool .tip, .tool2 .tip{display:none;}
+  #side{position:fixed; top:0; right:0; bottom:0; width:min(400px, 60vw); z-index:1800; transform:translateX(105%); transition:transform .22s; background:var(--solid); box-shadow:var(--shadow); padding-right:env(safe-area-inset-right,0px);} #side.open{transform:none;} #closeSide{display:block; width:44px; height:44px;}
+  #stage{margin-bottom:60vh;} .credit, #helpDock{display:none !important;}
+}
+/* the smaller iPhones on their side: the menu button without the name, and no zoom number */
+@media (max-height:500px) and (max-width:860px) and (pointer:coarse){
+  #appMenuBtn strong, #appMenuBtn .brandTxt, #appMenuBtn .chev{display:none;} #appMenuBtn{min-width:44px; justify-content:center;}
+}
+@media (max-height:500px) and (max-width:720px) and (pointer:coarse){
+  #topRight #redoBtn{display:none;} #navPill #zoomInfo{display:none;} #toolsPill .tool, #toolsPill .tool2{width:44px;} #navPill .pbtn{min-width:32px;} #navPill #findChip{width:34px;} #mainNav button{padding:2px 4px; font-size:14px;}
+}
+@media (display-mode:standalone){ @media (max-width:640px){ html, html body{height:100vh;} } }
