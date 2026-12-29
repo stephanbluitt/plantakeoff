@@ -96,11 +96,11 @@
   #side{position:fixed; top:0; right:0; bottom:0; width:min(400px, 60vw); z-index:1800; transform:translateX(105%); transition:transform .22s; background:var(--solid); box-shadow:var(--shadow); padding-right:env(safe-area-inset-right,0px);} #side.open{transform:none;} #closeSide{display:block; width:44px; height:44px;}
   #stage{margin-bottom:60vh;} .credit, #helpDock{display:none !important;}
 }
-/* the smaller iPhones on their side: the menu button without the name, and no zoom number */
+/* the smaller phones on their side: the menu button without the name, and no zoom number */
 @media (max-height:500px) and (max-width:860px) and (pointer:coarse){
   #appMenuBtn strong, #appMenuBtn .brandTxt, #appMenuBtn .chev{display:none;} #appMenuBtn{min-width:44px; justify-content:center;}
 }
-@media (max-height:500px) and (max-width:720px) and (pointer:coarse){
+@media (max-height:500px) and (max-width:780px) and (pointer:coarse){
   #topRight #redoBtn{display:none;} #navPill #zoomInfo{display:none;} #toolsPill .tool, #toolsPill .tool2{width:44px;} #navPill .pbtn{min-width:32px;} #navPill #findChip{width:34px;} #mainNav button{padding:2px 4px; font-size:14px;}
 }
 @media (display-mode:standalone){ @media (max-width:640px){ html, html body{height:100vh;} } }
