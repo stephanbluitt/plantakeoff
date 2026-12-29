@@ -18,7 +18,7 @@
 <link rel="dns-prefetch" href="https://photon.komoot.io">
 <link rel="dns-prefetch" href="https://nominatim.openstreetmap.org">
 <link rel="stylesheet" href="quotes.css?v=3.11.0">
-<link rel="stylesheet" href="estimator.css?v=3.17.1">
+<link rel="stylesheet" href="estimator.css?v=3.18.0">
 <script src="plans.js?v=3.11.0"></script>
 <script src="pt-quotes-host.js?v=3.11.0"></script>
 <script type="module" src="quotes.js?v=3.11.0"></script>
@@ -685,14 +685,14 @@
   @media (max-width:700px){ #helpDock{display:none !important;} }
 </style>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="phone.css?v=3.17.1">
+<link rel="stylesheet" href="phone.css?v=3.18.0">
 </head>
 <body data-mode="pdf">
 
 <div id="topbar">
   <button id="appMenuBtn" data-pop="project" title="Project menu" aria-label="Project menu">
     <svg class="ham" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
-    <strong data-nt>PLAN<span>TAKEOFF</span> <em>3.17.1</em></strong> <span class="chev">▾</span>
+    <strong data-nt>PLAN<span>TAKEOFF</span> <em>3.18.0</em></strong> <span class="chev">▾</span>
   </button>
   <input type="text" id="projTitle" placeholder="Untitled project" title="Project name — used when saving and in reports">
   <button id="saveState" class="saveState" hidden></button>
@@ -812,7 +812,7 @@
   <div id="dropHint">
     <div class="big" id="hintBig">Drop PDF plans here (several at once is fine), or add them from the menu</div>
     <div>Or switch to <b>Map</b> to measure any property from satellite</div>
-    <div><button class="tbtn primary" id="hintProp">✍️ No plan? Write an estimate or a proposal</button></div>
+    <div><button class="tbtn primary" id="hintProp">✍️ Quick estimate, no plan needed</button></div>
     <div>Finish shapes with <kbd>double-click</kbd> / <kbd>Enter</kbd> · <kbd>⌘Z</kbd> undo · <kbd>⌘S</kbd> save</div>
     <div>Right-click anywhere for options · drag a corner to adjust it, in any tool</div>
   </div>
@@ -1127,7 +1127,7 @@
   <div class="modal" style="width:440px;max-width:94vw">
     <h2>📁 Projects</h2>
     <h3 style="margin-top:0">Start something new</h3>
-    <div class="hGrid"><button data-start="plan"><i data-nt>📐</i><b>I have a plan</b><small>Open the PDF and measure on it</small></button><button data-start="map"><i data-nt>🗺️</i><b>Measure on the map</b><small>Type the address and measure from above</small></button><button data-start="prop"><i data-nt>✍️</i><b>No plan</b><small>Write an estimate or a proposal right away</small></button></div>
+    <div class="hGrid"><button data-start="plan"><i data-nt>📐</i><b>I have a plan</b><small>Open the PDF and measure on it</small></button><button data-start="map"><i data-nt>🗺️</i><b>Measure on the map</b><small>Type the address and measure from above</small></button><button data-start="prop"><i data-nt>✍️</i><b>Quick estimate</b><small>No plan, no measuring: estimate, invoice or proposal</small></button></div>
     <div id="hNow"></div>
     <div class="frow" id="hSave"><label for="cloudName">Name</label><input type="text" id="cloudName" placeholder="Project name">
       <button class="btn primary" id="cloudSaveBtn" style="flex:none">Save to cloud</button></div>
@@ -1223,7 +1223,7 @@
   <button class="btn" id="restoreNo">Dismiss</button>
 </div>
 
-<script src="lang.js?v=3.17.1"></script>
+<script src="lang.js?v=3.18.0"></script>
 <script>
 // 1.27: pdf.js and the map library load without holding up the first screen; code that needs one waits for it here
 const whenLib = name => new Promise(res => { if(window[name]) return res(window[name]); const iv = setInterval(() => { if(window[name]){ clearInterval(iv); res(window[name]); } }, 25); });
@@ -8376,7 +8376,7 @@ document.addEventListener("mousedown", e => { if(e.button===0 && e.target.closes
 // 📑 Quotes — the TerraTakeoff quote comparison (quotes.js), connected with a code from your TerraTakeoff account (pt-quotes-host.js)
 document.getElementById("tbQuotes").onclick = () => { if(window.ttQuotes) window.ttQuotes.open(); else toast("Loading…"); };
 </script>
-<script src="estimator.js?v=3.17.1"></script>
-<script src="phone.js?v=3.17.1"></script>
+<script src="estimator.js?v=3.18.0"></script>
+<script src="phone.js?v=3.18.0"></script>
 </body>
 </html>

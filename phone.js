@@ -36,7 +36,7 @@ const card = el("div"); card.id = "phInstall";
 (document.querySelector("#cloudBack .modal") || document.body).prepend(card);
 function words(){
   for(const [id, ic, en, sp] of items) if($(id)) $(id).innerHTML = "<span>"+ic+"</span> "+T(en, sp);
-  start.innerHTML = '<button class="main" data-g="fileInput"><i>📐</i>'+T("Open a PDF plan", "Abrir un plano PDF")+'</button><button data-g="modeMap"><i>🗺️</i>'+T("Measure on the map", "Medir en el mapa")+'</button><button data-g="hintProp"><i>✍️</i>'+T("Proposal without a plan", "Propuesta sin plano")+'</button>';
+  start.innerHTML = '<button class="main" data-g="fileInput"><i>📐</i>'+T("Open a PDF plan", "Abrir un plano PDF")+'</button><button data-g="modeMap"><i>🗺️</i>'+T("Measure on the map", "Medir en el mapa")+'</button><button data-g="hintProp"><i>✍️</i>'+T("Quick estimate, no plan", "Presupuesto rápido, sin plano")+'</button>';
   card.innerHTML = '<span><b>'+T("Put "+NAME+" on your "+(IOS ? "iPhone" : "phone"), "Pon "+NAME+" en tu "+(IOS ? "iPhone" : "teléfono"))+'</b>'+T("It opens like any app, full screen.", "Se abre como cualquier app, en pantalla completa.")+'</span><button class="main" data-how>'+(asked ? T("Install", "Instalar") : T("How", "Cómo"))+'</button><button data-no aria-label="'+T("Close", "Cerrar")+'">✕</button>';
 }
 // TerraTakeoff: the free trial's days and "choose a plan" don't fit in a phone's top bar, so they're on the Projects screen and in the menu
