@@ -19,7 +19,7 @@
 (function(){
 "use strict";
 const VER = "3.15.2";
-const LS = {rates:"pt.est.rates", trade:"pt.ai.trade", simple:"pt.est.simple", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob", works:"pt.workprices"};
+const LS = {rates:"pt.est.rates", trade:"pt.ai.trade", simple:"pt.est.simple", book:"pt.pricebook", company:"pt.company", job:"pt.lastjob", works:"pt.workprices", last:"pt.docnumbers"};
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const num = v => { const n = parseFloat(String(v==null ? "" : v).replace(/[$,\s]/g, "")); return Number.isFinite(n) ? n : 0; };
@@ -171,6 +171,7 @@ function cleanPermits(p){
 }
 function saveRates(){ lsSet(LS.rates, EST.rates); }
 function changed(){
+  usedNos();
   window.__changeSoon = true;   // the cloud copy follows within seconds
   if(typeof scheduleAutosave==="function") scheduleAutosave(); else window.__isDirty = true;
 }
@@ -1697,8 +1698,8 @@ function areaCard(g, i, t){
 function renderProp(){
   if(isEasy()) return renderEasy();
   const P = EST.proposal, C = company(), cl = EST.job.client, t = totals(), list = areas(), own = ownScope(), k01 = propEs() ? 1 : 0;
-  if(!P.number){ P.number = "P-"+today().replace(/-/g, "")+"-"+String(Math.floor(Math.random()*900)+100); }
-  if(!P.date) P.date = today();
+  if(!P.number){ P.number = nextNo("P"); }
+  warmPdf(); if(!P.date) P.date = today();
   if(!P.terms) P.terms = PROP_TEXT.terms[0];
   propTexts(); P.intro = P.intro || PROP_TEXT.intro[k01]; P.exclusions = P.exclusions || PROP_TEXT.exclusions[k01];
   addressFromName();
@@ -1812,9 +1813,20 @@ const DOC_WORD = {estimate:"Estimate", proposal:"Proposal", invoice:"Invoice"};
 const docKind = () => EST.proposal.doc==="estimate" || EST.proposal.doc==="invoice" ? EST.proposal.doc : "proposal";
 const docNo = () => docKind()==="invoice" ? EST.proposal.invNo : EST.proposal.number;
 const docDate = () => docKind()==="invoice" ? EST.proposal.invDate : EST.proposal.date;
+// document numbers go in order (P-1001, P-1002… INV-1001…). Type your own once, like 2027-015, and the next one follows it. A number counts as used when its project has something in it.
+const NO_OLD = /^(?:P|INV)-\d{8}-\d{3}$/, noParts = v => { const m = String(v||"").trim().match(/^(.*?)(\d{1,9})$/); return m && !NO_OLD.test(m[0]) ? m : null; };
+const nextNo = k => { const last = noParts(lsGet(LS.last, {})[k]); return last ? last[1]+String(+last[2]+1).padStart(last[2].length, "0") : k+"-1001"; };
+function usedNo(k, v, typed){
+  const m = noParts(v); if(!m) return; const all = lsGet(LS.last, {}), last = noParts(all[k]);
+  if(!last || (last[1]===m[1] ? +m[2] > +last[2] : typed)) lsSet(LS.last, Object.assign({}, all, {[k]:m[0]}));
+}
+function usedNos(){ if(!hasWork()) return; usedNo("P", EST.proposal.number); usedNo("INV", EST.proposal.invNo); }
+// the PDF tool loads quietly once a proposal is on screen: the first PDF is quick, and it works later with no signal
+let warmed = false;
+function warmPdf(){ if(warmed || typeof loadPdfLib!=="function" || navigator.onLine===false || (navigator.connection && navigator.connection.saveData)) return; warmed = true; setTimeout(() => loadPdfLib().catch(() => { warmed = false; }), 1500); }
 function setDoc(k){
   const P = EST.proposal; P.doc = k==="proposal" ? "" : k;
-  if(k==="invoice"){ if(!P.invNo) P.invNo = "INV-"+today().replace(/-/g, "")+"-"+String(Math.floor(Math.random()*900)+100); if(!P.invDate) P.invDate = today(); }
+  if(k==="invoice"){ if(!P.invNo) P.invNo = nextNo("INV"); if(!P.invDate) P.invDate = today(); }
 }
 // what the customer pays: the price, the sales tax if it's added on top, and what was already paid (invoices)
 function docSums(price){
@@ -1823,7 +1835,7 @@ function docSums(price){
 }
 const taxInside = t => EST.rates.taxOn && EST.rates.tax > 0 && t.direct > 0 && !(EST.proposal.addTax > 0);   // a price typed by hand says nothing about tax
 const dayPlus = (d, n) => { const m = String(d||"").match(/^(\d{4})-(\d\d)-(\d\d)$/); if(!m) return ""; const x = new Date(+m[1], m[2]-1, +m[3]+(+n||0)); return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2, "0")+"-"+String(x.getDate()).padStart(2, "0"); };
-const jobName = () => { const n = (typeof projectName!=="undefined" && projectName) || "", P = EST.proposal; return [P.number, P.invNo].some(x => x && n.includes(x)) ? "" : n; };   // a name the app gave by itself ("María - P-2026…") isn't for the customer
+const jobName = () => { const n = (typeof projectName!=="undefined" && projectName) || "", P = EST.proposal, who = EST.job.client.name || EST.job.address; return [P.number, P.invNo].some(x => x && (n===x || n.endsWith(" - "+x))) || (who && n.startsWith(who+" - ") && /^[A-Z]{0,5}-?\d[\d-]*$/i.test(n.slice(who.length+3))) ? "" : n; };   // a name the app gave by itself ("María - P-2026…") isn't for the customer
 const sayDate = d => { const m = String(d||"").match(/^(\d{4})-(\d\d)-(\d\d)$/); return m ? new Date(+m[1], m[2]-1, +m[3]).toLocaleDateString(propEs() ? "es-US" : "en-US", {year:"numeric", month:"long", day:"numeric"}) : String(d||""); };
 const masc = s => propEs() && docKind()==="estimate" ? s.replace("Válida", "Válido").replace("Preparada", "Preparado") : s;   // el presupuesto, la propuesta
 const stdText = k => PROP_TEXT[k] && PROP_TEXT[k].includes(EST.proposal[k]);   // the proposal's ready-made paragraphs stay out of a simple estimate or invoice
@@ -1840,7 +1852,7 @@ function cleanCo(c){
   o.logo = typeof c.logo==="string" && c.logo.length < 400000 && LOGO_RX.test(c.logo) ? c.logo : ""; return o.name || o.logo ? o : null;
 }
 function saveCo(c){ lsSet(LS.company, c); EST.co = cleanCo(c); changed(); }
-function adoptCo(){ const c = company(); if(EST.co && !c.name && !c.logo) lsSet(LS.company, Object.assign({}, c, EST.co, {color:EST.co.color || c.color})); }
+function adoptCo(){ usedNos(); const c = company(); if(EST.co && !c.name && !c.logo) lsSet(LS.company, Object.assign({}, c, EST.co, {color:EST.co.color || c.color})); }
 // any picture works as a logo: it's made small here (a phone's photo is 100 times too big)
 function smallLogo(src){
   return new Promise((res, rej) => {
@@ -1870,7 +1882,7 @@ function wireLogo(root, done){
 const NUM_FIELDS = ["valid", "deposit", "progress", "final", "addTax", "dep", "due", "paid"];
 function wireFields(root, miss){
   const P = EST.proposal;
-  root.querySelectorAll("[data-p]").forEach(i => { i.oninput = () => { P[i.dataset.p] = NUM_FIELDS.includes(i.dataset.p) ? Math.max(0, num(i.value)) : i.value; changed(); miss(); prevSoon(); }; });
+  root.querySelectorAll("[data-p]").forEach(i => { i.oninput = () => { P[i.dataset.p] = NUM_FIELDS.includes(i.dataset.p) ? Math.max(0, num(i.value)) : i.value; changed(); miss(); prevSoon(); }; if(i.dataset.p==="number" || i.dataset.p==="invNo") i.onchange = () => { usedNo(i.dataset.p==="number" ? "P" : "INV", i.value, true); }; });
   root.querySelectorAll("[data-c]").forEach(i => { i.oninput = () => { const c = company(); c[i.dataset.c] = i.value; saveCo(c); miss(); prevSoon(); }; });
   root.querySelectorAll("[data-cl]").forEach(i => { i.oninput = () => { EST.job.client[i.dataset.cl] = i.value.trim(); changed(); miss(); prevSoon(); }; });
   wireJob(root); root.querySelectorAll("[data-job]").forEach(i => i.oninput = () => { EST.job[i.dataset.job] = i.value.trim(); changed(); miss(); prevSoon(); });
@@ -1903,8 +1915,8 @@ function quickRow(g, i, t){
 const quickBlank = first => '<div class="qRow new"><div class="qLine"><label class="qWhat"><small>Work or material</small><input data-q="newname" data-k="qn|" value="'+esc(qDraft.name||"")+'" placeholder="'+esc(tr(first ? "Example: Cut the lawn and clean the beds" : "What else?"))+'"></label><label class="qPrice"><small>Price</small><span>$<input data-q="newprice" data-k="qp|" inputmode="decimal" value="'+esc(qDraft.price||"")+'" placeholder="0.00"></span></label></div></div>';
 function renderEasy(){
   const P = EST.proposal; if(P.easy!=="yes"){ P.easy = "yes"; if(!P.doc) P.doc = "estimate"; }
-  if(!P.number) P.number = "P-"+today().replace(/-/g, "")+"-"+String(Math.floor(Math.random()*900)+100);
-  if(!P.date) P.date = today(); if(!P.terms) P.terms = PROP_TEXT.terms[0]; propTexts(); const k01 = propEs() ? 1 : 0; P.intro = P.intro || PROP_TEXT.intro[k01]; P.exclusions = P.exclusions || PROP_TEXT.exclusions[k01];
+  if(!P.number) P.number = nextNo("P");
+  warmPdf(); if(!P.date) P.date = today(); if(!P.terms) P.terms = PROP_TEXT.terms[0]; propTexts(); const k01 = propEs() ? 1 : 0; P.intro = P.intro || PROP_TEXT.intro[k01]; P.exclusions = P.exclusions || PROP_TEXT.exclusions[k01];
   const C = company(), cl = EST.job.client, t = totals(), list = areas(), D = docSums(t.price), kind = docKind(), canUndo = propUndo.est===EST && propUndo.length > 0;
   if(!qCoAsk || qCoAsk.est!==EST) qCoAsk = {est:EST, open:!(C.name && C.phone)}; const coBig = qCoAsk.open;
   $("eMain").innerHTML = `<div class="wWrap qWrap"><div class="wMain">
