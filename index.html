@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-T6fKF47CGWh9WriUVt/u3RqpnjqpWOiw0A2sHNrMies=' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://*.workers.dev https://terratakeoff.com https://api.github.com https://*.githubusercontent.com https://*.arcgis.com https://server.arcgisonline.com https://photon.komoot.io https://nominatim.openstreetmap.org https://s3-us-west-2.amazonaws.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://*.googleapis.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com blob: data:; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-src https://*.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-p1AAVaFuruxjqjiA8+Jy0hysnQCQtp2uDcO51gMVFpw=' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://*.workers.dev https://terratakeoff.com https://api.github.com https://*.githubusercontent.com https://*.arcgis.com https://server.arcgisonline.com https://photon.komoot.io https://nominatim.openstreetmap.org https://s3-us-west-2.amazonaws.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://*.googleapis.com https://maps.googleapis.com https://*.gstatic.com https://*.google.com blob: data:; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-src https://*.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,7 +18,7 @@
 <link rel="dns-prefetch" href="https://photon.komoot.io">
 <link rel="dns-prefetch" href="https://nominatim.openstreetmap.org">
 <link rel="stylesheet" href="quotes.css?v=3.11.0">
-<link rel="stylesheet" href="estimator.css?v=3.19.0">
+<link rel="stylesheet" href="estimator.css?v=3.19.1">
 <script src="plans.js?v=3.11.0"></script>
 <script src="pt-quotes-host.js?v=3.11.0"></script>
 <script type="module" src="quotes.js?v=3.11.0"></script>
@@ -685,14 +685,14 @@
   @media (max-width:700px){ #helpDock{display:none !important;} }
 </style>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="phone.css?v=3.19.0">
+<link rel="stylesheet" href="phone.css?v=3.19.1">
 </head>
 <body data-mode="pdf">
 
 <div id="topbar">
   <button id="appMenuBtn" data-pop="project" title="Project menu" aria-label="Project menu">
     <svg class="ham" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
-    <strong data-nt>PLAN<span>TAKEOFF</span> <em>3.19.0</em></strong> <span class="chev">▾</span>
+    <strong data-nt>PLAN<span>TAKEOFF</span> <em>3.19.1</em></strong> <span class="chev">▾</span>
   </button>
   <input type="text" id="projTitle" placeholder="Untitled project" title="Project name — used when saving and in reports">
   <button id="saveState" class="saveState" hidden></button>
@@ -1223,7 +1223,7 @@
   <button class="btn" id="restoreNo">Dismiss</button>
 </div>
 
-<script src="lang.js?v=3.19.0"></script>
+<script src="lang.js?v=3.19.1"></script>
 <script>
 // 1.27: pdf.js and the map library load without holding up the first screen; code that needs one waits for it here
 const whenLib = name => new Promise(res => { if(window[name]) return res(window[name]); const iv = setInterval(() => { if(window[name]){ clearInterval(iv); res(window[name]); } }, 25); });
@@ -1736,6 +1736,7 @@ function setMode(m){
     setTimeout(()=>{ map.invalidateSize(); redrawMapLayers(); }, 60);
   } else {
     if(needFit && pdfDoc) fitPage(); else drawOverlay();
+    healSoon(0);
   }
   updateFab(); updateLive();
   syncFilterSel(); renderList(); renderTotals();   // what's on screen comes first in the list; "This page" follows
@@ -2469,6 +2470,7 @@ async function renderPage(){
     hiCanvas.style.width = hiState.w*k+"px"; hiCanvas.style.height = hiState.h*k+"px";
   } else { hiCanvas.style.display = "none"; hiState = null; }
   let base = baseCache.get(key);
+  if(base && isWiped(base.canvas)){ baseCache.delete(key); base = null; }
   if(!base){
     if(baseBusy){ baseQueued = true; }
     else{
@@ -2668,6 +2670,26 @@ function rebuildStatic(lw){
   dctx = octx; staticDirty = false;
   orgX = ovX; orgY = ovY;
 }
+// a phone can take the drawings' memory (app in the background, many apps open): every drawing comes back empty and the plan would stay white.
+// The page is always painted on white, so a see-through corner means it was emptied. Then it's drawn again.
+const wipeProbe = document.createElement("canvas"); wipeProbe.width = wipeProbe.height = 1;
+const wipeCtx = wipeProbe.getContext("2d", {willReadFrequently:true});
+function isWiped(c){
+  if(!c || c.width < 5 || c.height < 5) return false;
+  try{ wipeCtx.clearRect(0,0,1,1); wipeCtx.drawImage(c, 3, 3, 1, 1, 0, 0, 1, 1); return wipeCtx.getImageData(0,0,1,1).data[3]===0; }catch{ return false; }
+}
+function healDrawings(){
+  if(!pdfDoc || baseBusy || document.hidden) return;
+  if(hiState && isWiped(hiCanvas)){ hiCanvas.style.display = "none"; hiState = null; scheduleHi(60); }
+  const b = baseCache.get(bkey());
+  markStatic();
+  if(b && (isWiped(pdfCanvas) || isWiped(b.canvas))) renderPage(); else drawOverlay();
+}
+let healTimer = null;
+const healSoon = ms => { clearTimeout(healTimer); healTimer = setTimeout(healDrawings, ms); };
+for(const c of [pdfCanvas, overlay, staticCanvas, hiCanvas]) c.addEventListener("contextrestored", () => healSoon(200));
+document.addEventListener("visibilitychange", () => { if(!document.hidden) healSoon(300); });
+window.addEventListener("pageshow", e => { if(e.persisted) healSoon(300); });
 function drawOverlay(){
   if(mode!=="pdf") return;   // on the map the plan layer waits (setMode("pdf") draws it)
   const lw = Math.max(1.5, 2*dpr);
@@ -8376,7 +8398,7 @@ document.addEventListener("mousedown", e => { if(e.button===0 && e.target.closes
 // 📑 Quotes — the TerraTakeoff quote comparison (quotes.js), connected with a code from your TerraTakeoff account (pt-quotes-host.js)
 document.getElementById("tbQuotes").onclick = () => { if(window.ttQuotes) window.ttQuotes.open(); else toast("Loading…"); };
 </script>
-<script src="estimator.js?v=3.19.0"></script>
-<script src="phone.js?v=3.19.0"></script>
+<script src="estimator.js?v=3.19.1"></script>
+<script src="phone.js?v=3.19.1"></script>
 </body>
 </html>
